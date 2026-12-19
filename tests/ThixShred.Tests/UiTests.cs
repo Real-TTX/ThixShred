@@ -101,9 +101,10 @@ public sealed class UiTests
         using var data = new TestData();
         SettingsService.Update(settings => settings with { MaximumAtOnce = 2 });
         var devices = Enumerable.Range(1, 5).Select(index => data.Connect($"SN-{index}", megabytes: 64)).ToList();
+        var pause = 900;
         foreach (var disk in data.Contents.Values)
         {
-            disk.Before = (_, _, _) => Thread.Sleep(60);
+            disk.Before = (_, _, _) => Thread.Sleep(Volatile.Read(ref pause)); // a quarter of a minute for each disk: a slow computer must not find them done
         }
 
         var window = Open();
@@ -134,6 +135,7 @@ public sealed class UiTests
         Assert.Equal("Fortsetzen", ((IconLabel)page.ContinueButton.Content!).Text);
         page.Wall.SelectedItems.Clear();
         Settle(window);
+        Volatile.Write(ref pause, 1);
         Click(window, page.ContinueButton);
         WaitUntil(window, () => WipeService.Queue.All(job => job.IsFinished));
         Settle(window);
@@ -677,11 +679,13 @@ public sealed class UiTests
     }
 
     /// <summary>Runs the dispatcher until the condition holds (background work), at most half a minute.</summary>
-    private static void WaitUntil(Window window, Func<bool> condition)
+    /// <summary>Fails with the words of the condition when it does not become true: a wait that ends in silence only shows up somewhere else.</summary>
+    private static void WaitUntil(Window window, Func<bool> condition, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string what = "")
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(30))
+        while (!condition())
         {
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(45), "Not so after 45 s: " + what);
             Settle(window);
         }
     }
