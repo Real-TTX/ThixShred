@@ -103,7 +103,7 @@ public sealed class DiskPage : UserControl, IShredPage
 
     private static string Mark(int? mark) => mark is { } number ? number.ToString(Culture) : "–";
 
-    private static Control Verdict(SmartValue value) => value.Verdict == DiskHealth.Unknown && value.Threshold is not > 0 ? DataTable.Text("–", muted: true) : HealthLook(value.Verdict == DiskHealth.Unknown ? DiskHealth.Good : value.Verdict);
+    private static Control Verdict(SmartValue value) => value.Verdict == DiskHealth.Unknown && !value.IsRated ? DataTable.Text("–", muted: true) : HealthLook(value.Verdict == DiskHealth.Unknown ? DiskHealth.Good : value.Verdict);
 
     /// <summary>A verdict with its icon and word.</summary>
     internal static Control HealthLook(DiskHealth health)
@@ -161,6 +161,7 @@ public sealed class DiskPage : UserControl, IShredPage
         _table.Items = [.. health.Values];
         _table.EmptyText = reading is null ? T("Wird gelesen …", "Reading …")
             : OperatingSystem.IsMacOS() ? T("macOS verrät nur, ob die Platte gesund ist, nicht ihre einzelnen Werte.", "macOS only tells whether the disk is healthy, not its single values.")
+            : health.IsStuck ? T("Die Platte oder ihr Dock hat nicht geantwortet. ThixShred fragt von selbst nicht noch einmal, erst wenn du auf „Neu lesen“ klickst.", "The disk or its dock did not answer. ThixShred does not ask again by itself, only when you click “Read again”.")
             : reading.WasAskedDirectly ? T("Die Platte oder ihr Dock gibt keine SMART-Werte heraus.", "The disk or its dock does not give out any SMART values.")
             : T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. Klicke auf „Platte direkt fragen“.", "Without administrator rights this disk gives nothing out, often because of a USB dock. Click “Ask the disk directly”.");
         _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}"

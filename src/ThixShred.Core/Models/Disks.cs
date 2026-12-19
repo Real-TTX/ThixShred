@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ThixShred.Core.Models;
 
 /// <summary>How a disk is connected (Windows: STORAGE_BUS_TYPE, macOS: the BusProtocol of diskutil).</summary>
@@ -112,6 +114,9 @@ public sealed record HealthReport
     /// <summary>The disk itself predicts its failure.</summary>
     public bool PredictsFailure { get; init; }
 
+    /// <summary>A question had no answer in all its time: the disk or its dock hangs. Nothing more was asked, and nobody asks again by himself.</summary>
+    public bool IsStuck { get; init; }
+
     /// <summary>The verdict from the values: what the disk predicts, then the counted sectors.</summary>
     public HealthReport Judge()
     {
@@ -138,4 +143,9 @@ public enum HiddenState
 }
 
 /// <summary>Sectors at the end of a SATA disk that the system does not see: a host protected area (HPA), or a size reduced by device configuration overlay (DCO). Overwriting does not reach them.</summary>
-public sealed record HiddenArea(HiddenState State, long Bytes = 0);
+public sealed record HiddenArea(HiddenState State, long Bytes = 0)
+{
+    /// <summary>The disk or its dock hung while it was asked; <see cref="HealthReport.IsStuck"/> takes it over.</summary>
+    [JsonIgnore]
+    public bool IsStuck { get; init; }
+}

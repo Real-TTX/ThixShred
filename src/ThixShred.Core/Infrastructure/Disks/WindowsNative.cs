@@ -16,6 +16,7 @@ internal static class WindowsNative
     public const uint OpenExisting = 3;
     public const uint FileFlagNoBuffering = 0x20000000;
     public const int ErrorWriteProtect = 19;
+    public const int ErrorSemTimeout = 121;
 
     public const uint IoctlStorageQueryProperty = 0x002D1400;
     public const uint IoctlDiskGetDriveGeometryEx = 0x000700A0;

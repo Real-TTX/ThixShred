@@ -15,7 +15,9 @@ internal sealed class WiperHost
     public const string Argument = "--disk-wiper";
 
     private static readonly TimeSpan StatusEvery = TimeSpan.FromMilliseconds(400);
-    private static readonly TimeSpan HealthEvery = TimeSpan.FromSeconds(20);
+
+    /// <summary>How often the temperature of a disk is asked while it is erased; tests do not wait that long.</summary>
+    internal static TimeSpan HealthEvery { get; set; } = TimeSpan.FromSeconds(20);
 
     /// <summary>A disk that hangs does not answer to a cancellation either; after this time the job is given up.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
@@ -107,11 +109,16 @@ internal sealed class WiperHost
         }
     }
 
-    /// <summary>The health with the hidden areas: not while a disk is written, only before.</summary>
-    private HealthReport ReadThoroughly(string id)
+    /// <summary>The health with the hidden areas: not while a disk is written, only before, and not of a disk that hangs.</summary>
+    private HealthReport WithHidden(HealthReport health, string id)
     {
-        var health = _readHealth(id);
-        return _readHidden is null ? health : health with { Hidden = _readHidden(id) };
+        if (_readHidden is null || health.IsStuck)
+        {
+            return health;
+        }
+
+        var hidden = _readHidden(id);
+        return health with { Hidden = hidden, IsStuck = hidden.IsStuck };
     }
 
     /// <summary>Only of a disk the system lists.</summary>
@@ -119,7 +126,7 @@ internal sealed class WiperHost
     {
         try
         {
-            return _list().Any(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase)) ? ReadThoroughly(id) : new HealthReport();
+            return _list().Any(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase)) ? WithHidden(_readHealth(id), id) : new HealthReport();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -218,10 +225,13 @@ internal sealed class WiperHost
             return new WipeStatus(order.JobId, engine.Stand(), fraction, live with { Temperature = _health?.Temperature }, engine.IsPaused, _healthBefore);
         }
 
-        /// <summary>The temperature now; a hard disk that is too hot rests. A disk that does not answer holds up only this question.</summary>
+        /// <summary>
+        /// The temperature now; a hard disk that is too hot rests. A disk that does not answer holds up only this question, and it is the last one: Windows resets a dock that hangs, and with it every
+        /// disk that is being erased in it.
+        /// </summary>
         public void LookAtHealth()
         {
-            if (_engine is null || Interlocked.Exchange(ref _isLooking, 1) == 1)
+            if (_engine is null || _health is { IsStuck: true } || Interlocked.Exchange(ref _isLooking, 1) == 1)
             {
                 return;
             }
@@ -231,7 +241,11 @@ internal sealed class WiperHost
                 try
                 {
                     _health = host._readHealth(order.DiskId);
-                    if (order.RestAt is { } limit && _isHard && _health.Temperature is { } temperature && (temperature >= limit || temperature <= limit - 5))
+                    if (_health.IsStuck)
+                    {
+                        _engine?.Rest(false); // nobody will ever know that it has cooled down
+                    }
+                    else if (order.RestAt is { } limit && _isHard && _health.Temperature is { } temperature && (temperature >= limit || temperature <= limit - 5))
                     {
                         _engine?.Rest(temperature >= limit);
                     }
@@ -263,7 +277,8 @@ internal sealed class WiperHost
                 }
 
                 _isHard = device.IsSolidState != true;
-                _health = _healthBefore = host.ReadThoroughly(order.DiskId);
+                _health = host._readHealth(order.DiskId);
+                _healthBefore = host.WithHidden(_health, order.DiskId);
                 _cancel.Token.ThrowIfCancellationRequested();
                 using var claim = DiskClaim.Take(order.DiskId, Patience + Patience, _cancel.Token) ?? throw new WipeRefusedException(WipeProblem.Refused, "Another ThixShred is still writing to this disk.");
                 using var disk = host._open(device, order);
@@ -312,8 +327,9 @@ internal sealed class WiperHost
             }
 
             HealthReport? after = null;
-            if (problem == WipeProblem.None && !isCancelled)
+            if (problem == WipeProblem.None && !isCancelled && _healthBefore is not { IsStuck: true, Source: SmartSource.None })
             {
+                // also when it hung meanwhile: its own defects may have kept it busy, now it has nothing to do
                 after = host._readHealth(order.DiskId);
             }
 

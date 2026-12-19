@@ -70,7 +70,7 @@ internal static class SampleData
             ],
             _ =>
             [
-                new(1, 0, 200, 200, 51), new(3, 4_425, 178, 173, 21), new(4, 96 + device.Number, 100, 100, 0), new(SmartId.Reallocated, moved, moved > 0 ? 184 : 200, moved > 0 ? 184 : 200, 140), new(7, 0, 200, 200, 0),
+                new(1, 0, 200, 200, 51, true), new(3, 4_425, 178, 173, 21, true), new(4, 96 + device.Number, 100, 100, 0), new(SmartId.Reallocated, moved, moved > 0 ? 184 : 200, moved > 0 ? 184 : 200, 140, true), new(7, 0, 200, 200, 0),
                 new(SmartId.PowerOnHours, hours, (int)Math.Max(1, 100 - hours / 730), (int)Math.Max(1, 100 - hours / 730), 0), new(10, 0, 100, 253, 0), new(12, 88 + device.Number, 100, 100, 0), new(192, 61, 200, 200, 0),
                 new(193, 2_140 + device.Number * 11, 200, 200, 0), new(SmartId.Temperature, temperature, 150 - temperature, 102, 0), new(196, moved > 0 ? 5 : 0, 200, 200, 0), new(SmartId.Pending, pending, 200, 200, 0),
                 new(SmartId.Uncorrectable, 0, 100, 253, 0), new(199, 0, 200, 200, 0), new(200, 0, 100, 253, 0),

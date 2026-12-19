@@ -13,7 +13,7 @@ internal sealed record AtaAnswer(byte[] Data, long Address);
 /// <summary>
 /// Whether a SATA disk hides sectors at its end. It tells three numbers: how many sectors it shows (IDENTIFY DEVICE), how many it would show without a host protected area (READ NATIVE MAX ADDRESS, on
 /// newer disks GET NATIVE MAX ADDRESS), and how many it has without a device configuration overlay (DEVICE CONFIGURATION IDENTIFY). All questions only read; nothing is changed. Straight to the disk first,
-/// then through a USB dock (SAT). What is not answered stays unknown – "no hidden areas" is only said when the disk said it.
+/// then through a USB dock (SAT), if a disk is behind it. What is not answered stays unknown – "no hidden areas" is only said when the disk said it –, and a disk that hangs is asked nothing more.
 /// </summary>
 internal static class HiddenAreaReader
 {
@@ -32,16 +32,13 @@ internal static class HiddenAreaReader
             return new HiddenArea(HiddenState.NotApplicable);
         }
 
-        foreach (var ask in new Func<AtaQuestion, AtaAnswer?>[] { port.AskAta, question => ThroughDock(port, question) })
-        {
-            if (ask(Identify) is { Data.Length: Sector } identity && IsIdentity(identity.Data))
-            {
-                return Judge(identity.Data, ask);
-            }
-        }
-
         // SAS disks know neither of the two; they answer to INQUIRY with a page ATA disks do not have: without proof it stays unknown
-        return new HiddenArea(HiddenState.Unknown);
+        var area = Ask(question => port.IsStuck ? null : port.AskAta(question)) ?? (SmartReader.IsDisk(port) ? Ask(question => ThroughDock(port, question)) : null) ?? new HiddenArea(HiddenState.Unknown);
+
+        // a disk that hung did not say that it has no such areas; what was found before stays
+        return port.IsStuck ? (area.State == HiddenState.Found ? area : new HiddenArea(HiddenState.Unknown)) with { IsStuck = true } : area;
+
+        static HiddenArea? Ask(Func<AtaQuestion, AtaAnswer?> ask) => ask(Identify) is { Data.Length: Sector } identity && IsIdentity(identity.Data) ? Judge(identity.Data, ask) : null;
     }
 
     private static HiddenArea Judge(ReadOnlySpan<byte> identity, Func<AtaQuestion, AtaAnswer?> ask)
@@ -108,10 +105,10 @@ internal static class HiddenAreaReader
     {
         if (question.HasData)
         {
-            return port.ReadScsi(Pack(question), Sector) is { Length: Sector } data ? new AtaAnswer(data, 0) : null;
+            return SmartReader.AskScsi(port, Pack(question), Sector) is { Length: Sector } data ? new AtaAnswer(data, 0) : null;
         }
 
-        return port.ReadSense(Pack(question)) is { } sense ? FromSense(sense, question.Is48Bit) : null;
+        return !port.IsStuck && port.ReadSense(Pack(question)) is { } sense ? FromSense(sense, question.Is48Bit) : null;
     }
 
     internal static byte[] Pack(AtaQuestion question)

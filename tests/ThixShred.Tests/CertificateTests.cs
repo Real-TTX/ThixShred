@@ -109,6 +109,29 @@ public sealed class CertificateTests : IDisposable
         Assert.Contains(Read(job with { IsSolidState = true }), text => text.StartsWith("Eine SSD hält Reservebereiche zurück", StringComparison.Ordinal));
     }
 
+    [AvaloniaFact]
+    public void A_warm_disk_is_not_called_bad_on_its_certificate()
+    {
+        var job = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod });
+        IReadOnlyList<string> Read(params SmartValue[] values)
+        {
+            var health = new HealthReport { Source = SmartSource.Ata, Values = values, PowerOnHours = 5, PredictsFailure = values.Any(value => value.HasFailed) }.Judge();
+            using var pages = CertificateSheet.Create([job with { HealthBefore = health, HealthAfter = health }]);
+            return [.. pages.Texts.SkipWhile(text => text != "SMART-Werte vorher und nachher").TakeWhile(text => text != "Computer")];
+        }
+
+        // the temperature of a Seagate at its limit: only its own line says so
+        var airflow = new SmartValue(SmartId.AirflowTemperature, 56, 44, 40, 45);
+        var warm = Read(airflow);
+        Assert.Equal((2, 1), (warm.Count(text => text == "Gut"), warm.Count(text => text == "Auffällig"))); // the health before and after; the line
+        Assert.DoesNotContain("Schlecht", warm);
+        Assert.Equal(3, Read(airflow with { IsPrefailure = true }).Count(text => text == "Schlecht"));
+
+        // 254 is no mark: there is nothing to judge
+        var unrated = Read(airflow with { IsPrefailure = true, Current = 254, Threshold = 254 });
+        Assert.Equal((2, 0, 0), (unrated.Count(text => text == "Gut"), unrated.Count(text => text == "Auffällig"), unrated.Count(text => text == "Schlecht")));
+    }
+
     /// <summary>Everything that stands on the certificate of nwipe (ShredOS): the person asked for all of it.</summary>
     [AvaloniaFact]
     public void The_certificate_holds_everything_the_one_of_ShredOS_holds()

@@ -6,6 +6,9 @@ namespace ThixShred.Core.Infrastructure.Disks;
 /// <summary>A disk that can be asked; every answer is null when it (or its dock, or the system) does not know the question. All questions only read.</summary>
 internal interface ISmartPort
 {
+    /// <summary>A question had no answer in all its time: the disk or its dock hangs, and nothing more is asked.</summary>
+    bool IsStuck { get; }
+
     /// <summary>The health log of an NVMe disk (512 bytes).</summary>
     byte[]? ReadNvmeLog();
 
@@ -27,7 +30,7 @@ internal interface ISmartPort
 
 /// <summary>
 /// Gets everything a disk tells of its health, whatever it is: NVMe, SATA, SATA behind a USB dock (SAT: the ATA command packed into a SCSI one), SAS. What a disk says is not trusted: every length is
-/// checked, and nonsense means "unknown".
+/// checked, and nonsense means "unknown". A question without an answer in all its time (<see cref="ISmartPort.IsStuck"/>) is the last one: Windows resets a dock that hangs, with every disk in it.
 /// </summary>
 internal static class SmartReader
 {
@@ -36,6 +39,9 @@ internal static class SmartReader
     private const int Sector = 512;
     private const int AttributeCount = 30;
     private const int AttributeSize = 12;
+
+    /// <summary>INQUIRY: what kind of device this is.</summary>
+    private static readonly byte[] Inquiry = [0x12, 0, 0, 0, 36, 0];
 
     private const byte LogWrite = 0x02, LogRead = 0x03, LogVerify = 0x05, LogTemperature = 0x0D, LogStartStop = 0x0E, LogBackground = 0x15;
 
@@ -48,23 +54,28 @@ internal static class SmartReader
 
         var prediction = port.ReadPrediction();
         var predictsFailure = prediction?.PredictsFailure == true;
-        if (mayAskDirectly)
-        {
-            foreach (var ask in new Func<byte, byte[]?>[] { port.ReadAta, feature => port.ReadScsi(Sat16(feature), Sector), feature => port.ReadScsi(Sat12(feature), Sector) })
-            {
-                if (ask(SmartValues) is { } table && ParseAta(predictsFailure, table, IsIntact(table) ? ask(SmartLimits) : null) is { } direct && IsIntact(table))
-                {
-                    return direct.Judge();
-                }
-            }
+        var health = (mayAskDirectly ? AskDirectly(port, predictsFailure) : null) ?? (prediction is { } told ? ParseAta(predictsFailure, told.Table, null) : null) ?? new HealthReport();
+        return health.Judge() with { IsStuck = port.IsStuck };
+    }
 
-            if (ReadSas(port, predictsFailure) is { } sas)
-            {
-                return sas.Judge();
-            }
+    /// <summary>Whether SCSI commands may go there: 0 is an ordinary disk, 14h one with zones. A1h, the short form of SAT, means "erase" to a drive for discs.</summary>
+    internal static bool IsDisk(ISmartPort port) => AskScsi(port, Inquiry, Inquiry[4]) is { Length: > 0 } identity && (identity[0] & 0x1F) is 0 or 0x14;
+
+    /// <summary>A SCSI command, unless the disk hangs.</summary>
+    internal static byte[]? AskScsi(ISmartPort port, byte[] command, int length) => port.IsStuck ? null : port.ReadScsi(command, length);
+
+    /// <summary>The disk as a SATA disk, as one behind a dock or a controller (in two forms), as a SAS disk. Null: it tells nothing.</summary>
+    private static HealthReport? AskDirectly(ISmartPort port, bool predictsFailure)
+    {
+        if (Tables(port.ReadAta) is { } sata)
+        {
+            return sata;
         }
 
-        return (prediction is { } told ? ParseAta(predictsFailure, told.Table, null) : null)?.Judge() ?? new HealthReport();
+        return !IsDisk(port) ? null : Tables(feature => port.ReadScsi(Sat16(feature), Sector)) ?? Tables(feature => port.ReadScsi(Sat12(feature), Sector)) ?? ReadSas(port, predictsFailure);
+
+        HealthReport? Tables(Func<byte, byte[]?> ask) =>
+            !port.IsStuck && ask(SmartValues) is { } values && IsIntact(values) ? ParseAta(predictsFailure, values, port.IsStuck ? null : ask(SmartLimits)) : null;
     }
 
     // ---- SATA ---------------------------------------------------------------------------------------------------------------------------
@@ -112,7 +123,7 @@ internal static class SmartReader
             if (id != 0 && values.TrueForAll(value => value.Id != id))
             {
                 var raw = BinaryPrimitives.ReadUInt32LittleEndian(entry[5..]) | ((long)BinaryPrimitives.ReadUInt16LittleEndian(entry[9..]) << 32);
-                values.Add(new SmartValue(id, raw, entry[3], entry[4], thresholds.TryGetValue(id, out var threshold) ? threshold : null));
+                values.Add(new SmartValue(id, raw, entry[3], entry[4], thresholds.TryGetValue(id, out var threshold) ? threshold : null, IsPrefailure: (entry[1] & 1) != 0));
             }
         }
 
@@ -243,7 +254,7 @@ internal static class SmartReader
     {
         const int size = 252;
         var found = new Dictionary<int, byte[]>();
-        if (port.ReadScsi([0x4D, 0, (byte)(0x40 | page), 0, 0, 0, 0, 0, size, 0], size) is not { Length: >= 4 } answer || (answer[0] & 0x3F) != page)
+        if (AskScsi(port, [0x4D, 0, (byte)(0x40 | page), 0, 0, 0, 0, 0, size, 0], size) is not { Length: >= 4 } answer || (answer[0] & 0x3F) != page)
         {
             return found;
         }
@@ -284,7 +295,7 @@ internal static class SmartReader
         foreach (byte format in (byte[])[4, 0])
         {
             // the second byte of the answer names the list and the format the disk really gives
-            if (port.ReadScsi([0x37, 0, (byte)(grownList | format), 0, 0, 0, 0, 0, 4, 0], 4) is { Length: 4 } head && (head[1] & (grownList | factoryList)) == grownList)
+            if (AskScsi(port, [0x37, 0, (byte)(grownList | format), 0, 0, 0, 0, 0, 4, 0], 4) is { Length: 4 } head && (head[1] & (grownList | factoryList)) == grownList)
             {
                 return BinaryPrimitives.ReadUInt16BigEndian(head.AsSpan(2)) / ((head[1] & 0x07) == 0 ? 4 : 8);
             }

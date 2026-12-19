@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 using ThixShred.Core.Models;
@@ -11,6 +13,9 @@ namespace ThixShred.Core.Infrastructure.Disks;
 [SupportedOSPlatform("windows")]
 internal static class WindowsHealth
 {
+    /// <summary>How long a disk may take for an answer; it may have to start its motor first.</summary>
+    private const int TimeoutSeconds = 10;
+
     public static HealthReport Read(string id, bool mayAskDirectly)
     {
         // reading and writing is what Windows wants for a pass-through command; nothing here writes
@@ -29,10 +34,14 @@ internal static class WindowsHealth
         return handle.IsInvalid ? new HiddenArea(HiddenState.Unknown) : HiddenAreaReader.Read(new Port(handle, direct.IsInvalid ? null : direct));
     }
 
+    /// <summary>Whether a question that failed had no answer in all its time. Windows counts in whole seconds, so it may give up a little earlier.</summary>
+    internal static bool IsHanging(TimeSpan waited, int error) => error == WindowsNative.ErrorSemTimeout || waited > TimeSpan.FromSeconds(TimeoutSeconds - 2);
+
     private sealed class Port(SafeFileHandle handle, SafeFileHandle? direct) : ISmartPort
     {
         private const int Sector = 512;
-        private const int TimeoutSeconds = 10;
+
+        public bool IsStuck { get; private set; }
 
         public byte[]? ReadNvmeLog()
         {
@@ -70,7 +79,7 @@ internal static class WindowsHealth
             BitConverter.TryWriteBytes(buffer.AsSpan(24), (long)head);
             byte[] registers = [feature, 1, 0, 0x4F, 0xC2, 0xA0, 0xB0, 0];
             registers.CopyTo(buffer, 40);
-            return WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlAtaPassThrough, buffer, buffer.Length, buffer, buffer.Length, out var returned, IntPtr.Zero)
+            return Send(WindowsNative.IoctlAtaPassThrough, buffer, out var returned)
                    && returned == buffer.Length && (buffer[46] & 0x01) == 0 // the error bit of the status register
                 ? buffer[head..]
                 : null;
@@ -95,7 +104,7 @@ internal static class WindowsHealth
             byte[] registers = [question.Feature, (byte)(question.HasData ? 1 : 0), 0, 0, 0, (byte)(question.HasData ? 0xA0 : 0xE0), question.Command, 0];
             registers.CopyTo(buffer, 40);
             const byte failed = 0x01 | 0x20; // error, device fault
-            if (!WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlAtaPassThrough, buffer, buffer.Length, buffer, buffer.Length, out var returned, IntPtr.Zero) || returned < buffer.Length || (buffer[46] & failed) != 0)
+            if (!Send(WindowsNative.IoctlAtaPassThrough, buffer, out var returned) || returned < buffer.Length || (buffer[46] & failed) != 0)
             {
                 return null;
             }
@@ -123,7 +132,7 @@ internal static class WindowsHealth
             BitConverter.TryWriteBytes(buffer.AsSpan(16), TimeoutSeconds);
             BitConverter.TryWriteBytes(buffer.AsSpan(32), head);
             command.CopyTo(buffer, 36);
-            return WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlScsiPassThrough, buffer, buffer.Length, buffer, buffer.Length, out _, IntPtr.Zero) ? buffer[head..] : null;
+            return Send(WindowsNative.IoctlScsiPassThrough, buffer, out _) ? buffer[head..] : null;
         }
 
         public byte[]? ReadScsi(byte[] command, int length)
@@ -147,13 +156,22 @@ internal static class WindowsHealth
             BitConverter.TryWriteBytes(buffer.AsSpan(24), (long)(head + sense));
             BitConverter.TryWriteBytes(buffer.AsSpan(32), head);
             command.CopyTo(buffer, 36);
-            if (!WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlScsiPassThrough, buffer, buffer.Length, buffer, buffer.Length, out _, IntPtr.Zero) || buffer[2] != 0)
+            if (!Send(WindowsNative.IoctlScsiPassThrough, buffer, out _) || buffer[2] != 0)
             {
                 return null;
             }
 
             var received = Math.Min(length, BitConverter.ToInt32(buffer, 12));
             return received > 0 ? buffer[(head + sense)..(head + sense + received)] : null;
+        }
+
+        /// <summary>The question goes to the disk and the answer comes back in the same buffer.</summary>
+        private bool Send(uint code, byte[] buffer, out int returned)
+        {
+            var watch = Stopwatch.StartNew();
+            var isAnswered = WindowsNative.DeviceIoControl(direct!, code, buffer, buffer.Length, buffer, buffer.Length, out returned, IntPtr.Zero);
+            IsStuck |= !isAnswered && IsHanging(watch.Elapsed, Marshal.GetLastPInvokeError());
+            return isAnswered;
         }
     }
 }

@@ -11,7 +11,8 @@ public sealed record SmartReading(HealthReport Health, DateTimeOffset Read, bool
 
 /// <summary>
 /// The health of every connected disk. Each one is asked when it is connected and every few minutes after that, a few at a time. Without administrator rights the system only tells what it knows itself
-/// (NVMe, most SATA disks); while the helper process runs, it asks the disks directly, also those in USB docks and SAS disks. A disk that is being erased is looked after by its job.
+/// (NVMe, most SATA disks); while the helper process runs, it asks the disks directly, also those in USB docks and SAS disks. A disk that is being erased is looked after by its job, and one that hung when
+/// it was asked (<see cref="HealthReport.IsStuck"/>) is only asked again when the person wants it.
 /// </summary>
 public static class SmartService
 {
@@ -79,7 +80,8 @@ public static class SmartService
 
     private static void OnDisksChanged(object? sender, EventArgs e) => ReadAll(isForced: false);
 
-    private static void ReadAll(bool isForced)
+    /// <param name="isForced">All of them, not only the new ones.</param>
+    internal static void ReadAll(bool isForced)
     {
         var connected = DiskService.Connected;
         var keys = connected.Select(KeyOf).ToHashSet();
@@ -88,7 +90,7 @@ public static class SmartService
             Readings.TryRemove(gone, out _);
         }
 
-        foreach (var device in connected.Where(device => isForced ? WipeService.OpenJobOf(device) is not { IsActive: true } : !Readings.ContainsKey(KeyOf(device))))
+        foreach (var device in connected.Where(device => isForced ? WipeService.OpenJobOf(device) is not { IsActive: true } && Of(device) is not { Health.IsStuck: true } : !Readings.ContainsKey(KeyOf(device))))
         {
             _ = ReadAsync(device);
         }
@@ -107,7 +109,10 @@ public static class SmartService
         {
             if (await WipeService.AskHealthAsync(device.Id).ConfigureAwait(false) is { } direct)
             {
-                Keep(device, new SmartReading(direct, AppClock.UtcNow, WasAskedDirectly: true));
+                // a disk that hangs now did tell something before: that stays
+                Keep(device, direct is { IsStuck: true, Source: SmartSource.None } && Of(device) is { Health.Source: not SmartSource.None } before
+                    ? before with { Health = before.Health with { IsStuck = true } }
+                    : new SmartReading(direct, AppClock.UtcNow, WasAskedDirectly: true));
                 return;
             }
 

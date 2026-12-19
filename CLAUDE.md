@@ -22,9 +22,12 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
   because docks exist that report one serial number for every disk. It never begins anew by itself.
 - **Nothing that went wrong is ever called erased.** What could not be written is `Unwritten`, what could not be read back or held something else is `Unverified`; with either the state is `Incomplete`. The certificate claims
   Clear or Purge only for `Erased`, calls a sample a sample (`CertificateSheet.Proof`) and tells what overwriting cannot reach (`AddLimits`). Papers of the demo carry "DEMO" across every page and never go to MatCloud.
-- **Reading SMART never writes.** `SmartReader` may send only SMART READ DATA / READ THRESHOLDS, LOG SENSE and READ DEFECT DATA (`SmartTests.Only_reading_commands_are_ever_sent`).
+- **Reading SMART never writes.** `SmartReader` may send only INQUIRY, SMART READ DATA / READ THRESHOLDS, LOG SENSE and READ DEFECT DATA (`SmartTests.Only_reading_commands_are_ever_sent`).
   `HiddenAreaReader` may send only IDENTIFY DEVICE, READ NATIVE MAX ADDRESS (EXT), GET NATIVE MAX ADDRESS EXT (78h/0000h) and DEVICE CONFIGURATION IDENTIFY (B1h/C2h): their neighbours change the disk for good
   (`SmartTests.Looking_for_hidden_areas_only_asks`). Nobody removes an HPA or DCO here.
+- **INQUIRY comes before every other SCSI command** (`SmartReader.IsDisk`), and only a disk (type 0 or 14h) is asked any further: A1h, the short form of SAT, means "erase" to a drive for discs.
+- **A question without an answer in all its time is the last one** (`ISmartPort.IsStuck`, `HealthReport.IsStuck`): Windows resets a dock that hangs, with every disk in it that is being erased. New commands go through
+  `SmartReader.AskScsi` or check `IsStuck` themselves.
 - **One writer per disk over all processes** (`DiskClaim`): a helper that is still finishing its last block and a new one must not meet on one disk.
 - **Tests and agents never erase a real disk and never run diskpart on a computer of ours.** `DiskService.ListForTests` and `ElevatedHelper.ServeForTests` give every test disks in memory; between tests no disk is there and
   no helper starts (`TestSandbox`). The one exception, `VirtualDiskTests`, needs `THIXSHRED_VIRTUAL_DISK`, refuses everything that is not virtual or larger than 2 GB, and runs in `wipe-check.yml` (or with
@@ -35,8 +38,8 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 
 - `dotnet build ThixShred.slnx` – expected: 0 warnings, 0 errors.
 - `dotnet test tests/ThixShred.Tests` (about a minute; groups may run side by side with `--no-build --filter`): `EngineTests` (every method byte by byte, the sample, defects, disks that lie, hang or leave, going on, the disk
-  that erases itself), `QueueTests` (the real helper behind the real pipe: forty at once, the limit, refusals, unplugging, restarts), `SystemDiskTests` (which disk the system needs), `SmartTests` (SATA, docks, SAS, NVMe, nonsense; asking with
-  rights), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
+  that erases itself), `QueueTests` (the real helper behind the real pipe: forty at once, the limit, refusals, unplugging, restarts), `SystemDiskTests` (which disk the system needs), `SmartTests` (SATA, docks, SAS, NVMe, nonsense; limits, docks that
+  hang; asking with rights), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
   simulated disks at real speeds), `LanguageTests` (English without a German word), `PlatformTests`, `UpdateChannelTests`. `THIXSHRED_SCREENSHOTS=<folder>` keeps the screenshots.
 - **After a change in `Wiping/` or `Infrastructure/Disks`: run `.github/workflows/wipe-check.yml`** (by hand, or push to the branch `wipe-check`): virtual disks with mounted volumes and an open file; afterwards the raw file
   is searched without ThixShred.
@@ -76,7 +79,11 @@ src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage 
 - **The queue** lives in the app, the helper only does what it is told. Positions are saved every 20 s; going on begins 256 MiB earlier (the cache of the disk).
 - **Live numbers** come every 400 ms for all disks in one message. `QueueRow` objects stay the same and only change the words of their cells; never rebuild the list for progress.
 - **SMART** is read when a disk is connected and every 5 minutes, without rights: NVMe health log, else the failure prediction of Windows with its table. Docks and SAS disks often answer only with rights: "Platte direkt
-  fragen" asks through the helper (ATA and SCSI pass-through, SAT 16/12). macOS only tells healthy or not. A table counts only when its checksum is right.
+  fragen" asks through the helper (ATA pass-through, then INQUIRY, SAT 16/12, the log pages of SAS). macOS only tells healthy or not. A table counts only when its checksum is right.
+- **At its limit only a value with the pre-failure flag makes a disk "Schlecht"** (`SmartValue.HasFailed`, bit 0 of the flags); the others are old or warm (190 of a Seagate at 55 °C): "Auffällig" in their own line, here and on
+  the certificate, and the verdict of the disk stays. The marks 0, 254 and 255 are none (`IsRated`). Values stored before 20.12.2026 have no flag: the verdict of their disk stays as it was stored, the line says "Auffällig".
+- **A disk that hung** is not asked by itself again: not every 5 minutes (`SmartService.ReadAll`), not for its temperature while it is erased (`WiperHost.LookAtHealth`; if it was resting, it goes on), not for hidden areas. "Neu
+  lesen" asks again, and the end of a job asks once more when the disk had told something before. What it told earlier stays on the page.
 - **Certificates:** `CertificateKeeper` listens to `WipeService` and writes one PDF per disk and a list per queue (".part", then moved; an existing name gets " (2)"). Whatever goes wrong is shown, never
   swallowed. The number `TS-yyyyMMdd-XXXXXXXX` comes from the job and never changes.
 - **What the certificate holds** follows the one of ShredOS (nwipe 0.43), the person asked for all of it (`CertificateTests.The_certificate_holds_everything_the_one_of_ShredOS_holds`): the framed page with both parties
