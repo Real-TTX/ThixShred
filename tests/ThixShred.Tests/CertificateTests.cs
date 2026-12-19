@@ -150,6 +150,7 @@ public sealed class CertificateTests : IDisposable
         Assert.Equal(2, pages.Texts.Count(text => text == "Datenträger")); // tried several times, but drawn once here and once in the record
         if (Environment.GetEnvironmentVariable("THIXSHRED_SCREENSHOTS") is { Length: > 0 } folder)
         {
+            Directory.CreateDirectory(folder);
             using var picture = pages.Picture(0, 1.2f);
             picture.Save(Path.Combine(folder, "certificate-long.png"));
         }
@@ -167,6 +168,7 @@ public sealed class CertificateTests : IDisposable
 
         if (Environment.GetEnvironmentVariable("THIXSHRED_SCREENSHOTS") is { Length: > 0 } folder)
         {
+            Directory.CreateDirectory(folder);
             using var pages = CertificateSheet.Create([job with { HealthBefore = job.HealthBefore! with { Hidden = new HiddenArea(HiddenState.Found, 2_000_000_000) } }]);
             using var picture = pages.Picture(0, 1.2f);
             picture.Save(Path.Combine(folder, "certificate-hidden.png"));
