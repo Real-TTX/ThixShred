@@ -25,6 +25,9 @@ public sealed class PlatformTests : IDisposable
     }
 
     [Fact]
+    public void The_shortcut_says_what_this_program_does() => Assert.Equal("Festplatten und SSDs sicher löschen", ThixShred.Core.Business.InstallService.ShortcutDescription);
+
+    [Fact]
     public void The_setup_installs_into_the_program_folder_and_uninstalls_everything()
     {
         if (!OperatingSystem.IsWindows())

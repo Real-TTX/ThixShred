@@ -27,7 +27,7 @@ public static class InstallService
     public const string ExitSignalName = "ThixShred.Exit";
 
     /// <summary>The comment of the Start menu entry and the desktop shortcut (their tooltip).</summary>
-    internal static string ShortcutDescription => T("Herausfinden, welche Platte zu welchem RAID gehört", "Find out which disk belongs to which RAID");
+    internal static string ShortcutDescription => T("Festplatten und SSDs sicher löschen", "Erase hard disks and SSDs securely");
 
     private const string DefaultUninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThixShred";
 
