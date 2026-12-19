@@ -163,7 +163,8 @@ public sealed class DiskPage : UserControl, IShredPage
             : OperatingSystem.IsMacOS() ? T("macOS verrät nur, ob die Platte gesund ist, nicht ihre einzelnen Werte.", "macOS only tells whether the disk is healthy, not its single values.")
             : reading.WasAskedDirectly ? T("Die Platte oder ihr Dock gibt keine SMART-Werte heraus.", "The disk or its dock does not give out any SMART values.")
             : T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. Klicke auf „Platte direkt fragen“.", "Without administrator rights this disk gives nothing out, often because of a USB dock. Click “Ask the disk directly”.");
-        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}";
+        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}"
+                                                                                                 + (health.Hidden is { State: HiddenState.None or HiddenState.Found } ? " · " + F("Versteckte Bereiche: {0}", "Hidden areas: {0}", Texts.Hidden(health.Hidden)) : "");
         _read.IsVisible = _read.Text.Length > 0;
         _refresh.IsEnabled = !_isReading;
         _direct.IsVisible = SmartService.CanAskDirectly(_device);

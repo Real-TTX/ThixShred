@@ -54,12 +54,16 @@ public partial class SettingsPage : UserControl
         NotifySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { NotifyWhenDone = NotifySwitch.IsChecked == true }));
         RestChoice.ItemsSource = RestTemperatures.Select(limit => limit == 0 ? T("Nie anhalten", "Never pause") : F("ab {0} °C", "from {0} °C", limit)).ToList();
         RestChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { RestAt = RestTemperatures[Math.Max(0, RestChoice.SelectedIndex)] }));
-        foreach (var box in new[] { OperatorBox, OrganizationBox })
+        foreach (var box in new[] { OperatorBox, OrganizationBox, AddressBox, ContactBox, PhoneBox })
         {
-            box.LostFocus += (_, _) => Apply(() => SettingsService.Update(settings => settings with { Operator = (OperatorBox.Text ?? "").Trim(), Organization = (OrganizationBox.Text ?? "").Trim() }));
+            box.LostFocus += (_, _) => Apply(() => SettingsService.Update(settings => settings with
+            {
+                Operator = (OperatorBox.Text ?? "").Trim(), Performer = new Party(OrganizationBox.Text ?? "", AddressBox.Text ?? "", ContactBox.Text ?? "", PhoneBox.Text ?? "").Trimmed(),
+            }));
         }
 
         SaveSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { SavesCertificates = SaveSwitch.IsChecked == true }));
+        ComputerSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { ShowsComputer = ComputerSwitch.IsChecked == true }));
         CloudService.StatusChanged += (_, _) => Ui.Post(LoadCloud);
         CheckUpdatesSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { CheckForUpdates = CheckUpdatesSwitch.IsChecked == true }));
         AutoInstallSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = AutoInstallSwitch.IsChecked == true }));
@@ -108,9 +112,10 @@ public partial class SettingsPage : UserControl
             RemoveLogoButton.IsVisible = CertificateKeeper.Look.LogoPath is not null;
             LoadCloud();
             OperatorBox.Text = settings.Operator;
-            OrganizationBox.Text = settings.Organization;
+            (OrganizationBox.Text, AddressBox.Text, ContactBox.Text, PhoneBox.Text) = (settings.Performer.Name, settings.Performer.Address, settings.Performer.Contact, settings.Performer.Phone);
+            ComputerSwitch.IsChecked = settings.ShowsComputer;
 
-            foreach (var control in new Control[] { ThemeChoice, LanguageRow, NotifySwitch, RestChoice, OperatorBox, OrganizationBox, SaveSwitch, FolderButton, LogoButton, RemoveLogoButton, CheckUpdatesSwitch, AutoInstallSwitch })
+            foreach (var control in new Control[] { ThemeChoice, LanguageRow, NotifySwitch, RestChoice, OperatorBox, OrganizationBox, AddressBox, ContactBox, PhoneBox, ComputerSwitch, SaveSwitch, FolderButton, LogoButton, RemoveLogoButton, CheckUpdatesSwitch, AutoInstallSwitch })
             {
                 control.IsEnabled = !locked;
             }
@@ -185,9 +190,10 @@ public partial class SettingsPage : UserControl
     private void OnSampleClick(object? sender, RoutedEventArgs e) => Try(() =>
     {
         var settings = SettingsService.Get();
-        var job = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod }) with
+        var model = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod });
+        var job = model with
         {
-            Operator = settings.Operator, Organization = settings.Organization, Note = "", IsSimulated = true,
+            Operator = settings.Operator, Performer = settings.Performer, Host = settings.ShowsComputer ? model.Host : [], Note = "", IsSimulated = true,
         };
         Ui.OpenExternal(CertificateKeeper.PathOf(job));
     });

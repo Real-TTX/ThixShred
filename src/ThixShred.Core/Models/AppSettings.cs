@@ -34,7 +34,17 @@ public sealed record AppSettings
     /// <summary>Who erases, for the certificate.</summary>
     public string Operator { get; init; } = "";
 
-    public string Organization { get; init; } = "";
+    /// <summary>The organization that erases, for the certificate.</summary>
+    public Party Performer { get; init; } = Party.Nobody;
+
+    /// <summary>Whose disks are erased; one is chosen for every order. Each name once.</summary>
+    public IReadOnlyList<Party> Customers { get; init; } = [];
+
+    /// <summary>The name of the customer chosen last; empty: none.</summary>
+    public string Customer { get; init; } = "";
+
+    /// <summary>The certificate names the computer (maker, model, serial number, processor).</summary>
+    public bool ShowsComputer { get; init; } = true;
 
     /// <summary>A PDF for every disk the moment it is done, and a list when the queue is.</summary>
     public bool SavesCertificates { get; init; } = true;

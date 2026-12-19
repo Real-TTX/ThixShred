@@ -70,7 +70,7 @@ internal sealed class TestData : IDisposable
         ElevatedHelper.ServeForTests = pipe =>
         {
             Interlocked.Increment(ref _helpers);
-            WiperHost.Serve(pipe, () => [.. Devices], (device, _) => Contents[device.Id], id => Health.GetValueOrDefault(id) ?? new HealthReport { PowerOnHours = 100, Temperature = 35 }.Judge());
+            WiperHost.Serve(pipe, () => [.. Devices], (device, _) => Contents[device.Id], id => Health.GetValueOrDefault(id) ?? new HealthReport { PowerOnHours = 100, Temperature = 35 }.Judge(), id => Hidden.GetValueOrDefault(id) ?? new HiddenArea(HiddenState.None));
         };
         DiskService.Refresh();
     }
@@ -89,6 +89,9 @@ internal sealed class TestData : IDisposable
     public Dictionary<string, MemoryDisk> Contents { get; } = [];
 
     public Dictionary<string, HealthReport> Health { get; } = [];
+
+    /// <summary>What a disk hides; nothing unless it stands here.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, HiddenArea> Hidden { get; } = new();
 
     /// <summary>The policies an administrator has set.</summary>
     public HashSet<string> Policies { get; } = [];

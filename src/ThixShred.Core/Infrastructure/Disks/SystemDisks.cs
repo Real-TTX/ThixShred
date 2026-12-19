@@ -44,6 +44,9 @@ internal static partial class SystemDisks
         return OperatingSystem.IsMacOS() ? MacDisks.ReadHealth(id) : new HealthReport();
     }
 
+    /// <summary>The areas the disk hides from the system. macOS passes such questions on to no disk.</summary>
+    public static HiddenArea ReadHidden(string id) => OperatingSystem.IsWindows() ? WindowsHealth.ReadHidden(id) : new HiddenArea(HiddenState.Unknown);
+
     [GeneratedRegex(@"^\\\\\.\\PhysicalDrive\d{1,3}$", RegexOptions.IgnoreCase)]
     private static partial Regex WindowsDevice();
 

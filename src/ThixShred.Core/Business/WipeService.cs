@@ -145,6 +145,7 @@ public static class WipeService
         EnsureWipeable(devices, plan.Method);
         await ConnectAsync(cancellationToken);
         var settings = SettingsService.RememberPlan(plan);
+        var host = settings.ShowsComputer ? await Task.Run(HostReader.Get, cancellationToken) : [];
         List<WipeJob> added;
         lock (Gate)
         {
@@ -153,7 +154,7 @@ public static class WipeService
             {
                 Id = Guid.NewGuid(), DiskId = device.Id, Model = device.Model, Serial = device.Serial, Size = device.Size, SectorSize = device.SectorSize, Bus = device.Bus, IsSolidState = device.IsSolidState,
                 Contents = ContentsOf(device), Method = plan.Method, Verification = plan.Verification, Seed = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), Created = AppClock.UtcNow,
-                Operator = settings.Operator, Organization = settings.Organization, Note = plan.Note.Trim(), Computer = AppInfo.MachineName, Version = AppInfo.Version,
+                Operator = settings.Operator, Performer = settings.Performer, Customer = plan.Customer ?? Party.Nobody, Host = settings.ShowsComputer ? host : [], Note = plan.Note.Trim(), Computer = AppInfo.MachineName, Version = AppInfo.Version,
                 IsSimulated = SampleData.IsDemo,
             })];
             Jobs().AddRange(added);
@@ -500,7 +501,7 @@ public static class WipeService
                     Stand = new WipeStand
                     {
                         Phase = job.Phase, Pass = job.Pass, Offset = job.Offset, Processed = job.Processed, ActiveSeconds = job.ActiveSeconds, PassSeconds = job.PassSeconds, Passes = job.Passes,
-                        Unwritten = job.Unwritten, Unverified = job.Unverified, Compared = job.Compared,
+                        Unwritten = job.Unwritten, Unverified = job.Unverified, Compared = job.Compared, Retries = job.Retries, FlushErrors = job.FlushErrors,
                     },
                 });
                 running++;
@@ -556,7 +557,7 @@ public static class WipeService
                         }
 
                         Lives[status.JobId] = status.Live;
-                        jobs[index] = Take(jobs[index], status.Stand, status.Fraction, status.Live.Speed) with { HealthBefore = jobs[index].HealthBefore ?? status.HealthBefore };
+                        jobs[index] = Take(jobs[index], status.Stand, status.Fraction, status.Live.Speed, status.Live.Temperature) with { HealthBefore = jobs[index].HealthBefore ?? status.HealthBefore };
                     }
                 }
 
@@ -590,7 +591,7 @@ public static class WipeService
                 return;
             }
 
-            var job = Take(jobs[index], end.Stand, end.Fraction, 0) with
+            var job = Take(jobs[index], end.Stand, end.Fraction, 0, null) with
             {
                 Problem = end.Problem, Detail = end.Detail, HealthBefore = jobs[index].HealthBefore ?? end.HealthBefore, HealthAfter = end.HealthAfter,
             };
@@ -679,21 +680,28 @@ public static class WipeService
     private static string ContentsOf(DiskDevice device) => string.Join(", ", device.Volumes.Where(volume => volume.MountPoint.Length > 0 || volume.Label.Length > 0)
         .Select(volume => $"{volume.MountPoint} {volume.Label}".Trim()));
 
-    private static WipeJob Take(WipeJob job, WipeStand stand, double fraction, double speed)
+    private static WipeJob Take(WipeJob job, WipeStand stand, double fraction, double speed, int? temperature)
     {
-        var curve = job.Curve;
-        if (speed > 0)
-        {
-            var points = curve.Count == WipeJob.CurvePoints ? curve.ToArray() : new float[WipeJob.CurvePoints];
-            points[Math.Clamp((int)(fraction * WipeJob.CurvePoints), 0, WipeJob.CurvePoints - 1)] = (float)speed;
-            curve = points;
-        }
 
         return job with
         {
             Phase = stand.Phase, Pass = stand.Pass, Offset = stand.Offset, Processed = stand.Processed, ActiveSeconds = stand.ActiveSeconds, PassSeconds = stand.PassSeconds, Passes = stand.Passes,
-            Unwritten = stand.Unwritten, Unverified = stand.Unverified, Compared = stand.Compared, Fraction = fraction, Curve = curve,
+            Unwritten = stand.Unwritten, Unverified = stand.Unverified, Compared = stand.Compared, Retries = stand.Retries, FlushErrors = stand.FlushErrors, Fraction = fraction,
+            Curve = With(job.Curve, fraction, speed), Heat = With(job.Heat, fraction, temperature ?? 0),
         };
+    }
+
+    /// <summary>The value belongs to this point of the progress.</summary>
+    private static IReadOnlyList<float> With(IReadOnlyList<float> curve, double fraction, double value)
+    {
+        if (value <= 0)
+        {
+            return curve;
+        }
+
+        var points = curve.Count == WipeJob.CurvePoints ? curve.ToArray() : new float[WipeJob.CurvePoints];
+        points[Math.Clamp((int)(fraction * WipeJob.CurvePoints), 0, WipeJob.CurvePoints - 1)] = (float)value;
+        return points;
     }
 
     private static WipeJob Finish(WipeJob job, WipeState state) => job with { State = state, Finished = AppClock.UtcNow };

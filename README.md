@@ -11,8 +11,9 @@ stellt für jede ein Löschzertifikat als PDF aus.
 - **Verfahren:** Nullen (NIST SP 800-88 Clear), Zufallsdaten, HMG IS5 Enhanced, DoD 5220.22-M und ECE, BSI VSITR, Schneier, Gutmann
 - **NVMe-SSDs löschen sich selbst** (Sanitize, NIST Purge), auch die Reservebereiche, die Überschreiben nie erreicht; ab Windows 11
 - **Prüfung:** als Stichprobe über 10 % der Platte, wie NIST sie beschreibt, oder Sektor für Sektor
-- **Löschzertifikat:** Sobald eine Platte fertig ist, liegt ihr PDF im Ordner „Löschzertifikate“, mit Nummer, Seriennummer, Verfahren, Prüfung und Unterschriftenfeld, auf Wunsch mit deinem Logo. Seite 2 ist das
-  technische Protokoll mit Durchgängen, Tempo und den SMART-Werten vorher und nachher. Ist die Warteschlange fertig, kommt eine Übersicht dazu.
+- **Löschzertifikat:** Sobald eine Platte fertig ist, liegt ihr PDF im Ordner „Löschzertifikate“, mit Nummer, Barcode, Kunde, Verfahren, Prüfung und Unterschriftenfeld, auf Wunsch mit deinem Logo. Dahinter stehen
+  das technische Protokoll, Tempo und Temperatur als Kurven, alle SMART-Werte vorher und nachher und der Computer. Ist die Warteschlange fertig, kommt eine Übersicht dazu.
+- **Versteckte Bereiche** (HPA, DCO) von SATA-Platten werden vor dem Löschen gesucht (Windows). Findet sich etwas, sagt das Zertifikat auf der ersten Seite, dass dieser Teil nicht gelöscht ist.
 - **SMART-Werte** aller angeschlossenen Platten, auch ohne sie zu löschen: Zustand, Laufzeit, Temperatur, ersetzte und unlesbare Sektoren, Abnutzung und die ganze Tabelle der Platte (SATA, SAS, NVMe)
 - **MatCloud**, wenn du magst: Jedes Zertifikat liegt dann auch in deiner Ablage im Browser
 - **Fortsetzen** nach Neustart, Stromausfall oder gezogenem Kabel, dort wo es stehen blieb
@@ -36,7 +37,11 @@ stellt für jede ein Löschzertifikat als PDF aus.
 
 | SSDs | Das technische Protokoll |
 |---|---|
-| ![NVMe-SSDs löschen sich selbst](docs/images/main-plan-ssd-dark.png) | ![Durchgänge, Prüfung und SMART-Werte](docs/images/certificate-record-light.png) |
+| ![NVMe-SSDs löschen sich selbst](docs/images/main-plan-ssd-dark.png) | ![Datenträger, Löschung, Durchgänge, Bearbeitung](docs/images/certificate-record-light.png) |
+
+| Tempo und Temperatur | Übersicht eines Auftrags |
+|---|---|
+| ![Zwei Kurven über den Fortschritt](docs/images/certificate-curves-light.png) | ![Alle Platten mit Ergebnis und Unterschrift](docs/images/certificate-list-light.png) |
 
 ## Damit nicht die falsche Platte verschwindet
 
@@ -51,7 +56,10 @@ Zum Ausprobieren ohne Risiko: `ThixShred.exe --demo` zeigt 40 simulierte Platten
 
 ## Zertifikate
 
-- **Wohin:** nach `Dokumente\Löschzertifikate`, oder in den Ordner, den du unter „Einstellungen › Zertifikate“ wählst. Dort stehen auch Logo, Organisation und Name.
+- **Wohin:** nach `Dokumente\Löschzertifikate`, oder in den Ordner, den du unter „Einstellungen › Zertifikate“ wählst. Dort stehen auch Logo, Organisation mit Adresse und Telefon,
+  wer löscht, und ob der Computer genannt wird. Den Kunden wählst du beim Löschen.
+- **Was darauf steht:** alles, was auch das Zertifikat von [ShredOS](https://github.com/PartialVolume/shredos.x86_64) (nwipe) enthält: beide Seiten mit Adresse und Kontakt, Barcode aus Modell und Seriennummer,
+  sichtbare und tatsächliche Größe, versteckte Bereiche, Beginn, Ende, Dauer, Verfahren, Zufallsgenerator, letzter Durchgang, Prüfung, gelöschte Bytes, Durchgänge, Fehler, Tempo, Kurven, SMART-Werte und Computer.
 - **Nur was stimmt:** Der Titel „Löschzertifikat“ steht nur auf dem PDF einer Platte, die wirklich gelöscht und deren Prüfung bestanden ist. Sonst heißt es „Löschprotokoll“ und sagt, was fehlt. Wurde nur eine
   Stichprobe geprüft, steht das da.
 - **MatCloud:** Unter „Einstellungen › Verbindungen“ verbindest du ThixShred im Browser. Neue und ältere Zertifikate landen dann in deiner Ablage unter `Löschzertifikate/<Jahr>`. Ohne Netz warten sie und kommen
@@ -77,7 +85,8 @@ deshalb besser über die Selbstlöschung, andere SSDs mit sehr vertraulichen Dat
 
 - **SATA-SSDs und SAS-Platten** können sich auch selbst löschen. Windows lässt die Befehle dafür nur in seiner Installationsumgebung (WinPE) zu, deshalb überschreibt ThixShred sie.
 - **Selbstlöschung unter macOS** geht nicht.
-- **Versteckte Bereiche** (HPA, DCO) und ersetzte Sektoren erreicht ThixShred nicht. Wie viele Sektoren eine Platte ersetzt hat, steht im Zertifikat.
+- **Versteckte Bereiche** (HPA, DCO) findet ThixShred, löscht sie aber nicht. Antwortet die Platte nicht auf die Frage danach, oder läuft ThixShred unter macOS, steht „ließ sich nicht prüfen“ im Zertifikat.
+- **Ersetzte Sektoren** erreicht kein Programm mehr. Wie viele eine Platte ersetzt hat, steht im Zertifikat.
 - **Hinter einem RAID-Controller** sieht ThixShred nur den Verbund, nicht die einzelnen Platten.
 - **SMART hinter USB-Docks:** Viele Docks antworten erst auf „Platte direkt fragen“ (mit Administratorrechten), manche gar nicht. macOS verrät nur, ob eine Platte gesund ist, keine einzelnen Werte und keine
   Temperatur.

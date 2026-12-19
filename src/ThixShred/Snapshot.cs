@@ -43,7 +43,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-disks", "main-disk", "main-disk-nvme", "main-plan", "main-plan-ssd", "main-queue", "main-queue-list", "main-log", "main-settings", "main-wiping", "main-certificates", "main-connections", "main-about", "main-folded", "certificate", "certificate-record", "toast",
+        "main-disks", "main-disk", "main-disk-nvme", "main-plan", "main-plan-ssd", "main-queue", "main-queue-list", "main-log", "main-settings", "main-wiping", "main-certificates", "main-connections", "main-about", "main-folded", "certificate", "certificate-record", "certificate-curves", "certificate-smart", "certificate-computer", "certificate-list", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -128,6 +128,7 @@ internal static class Snapshot
             {
                 // the setting Language is the one the pictures are drawn in (the row shows it chosen, without "Restart now")
                 Language = MatDesktop.MatLanguage.Setting,
+                Customers = [SampleData.Customer], Customer = SampleData.Customer.Name,
             });
             foreach (var theme in Themes)
             {
@@ -245,7 +246,8 @@ internal static class Snapshot
                      {
                          window.ShowSettings(Pages.SettingsPage.CertificatesTab);
                          var page = window.SettingsPage;
-                         (page.OrganizationBox.Text, page.OperatorBox.Text) = ("Berger IT-Service", "Anna Berger");
+                         var us = SampleData.Performer;
+                         (page.OrganizationBox.Text, page.AddressBox.Text, page.ContactBox.Text, page.PhoneBox.Text, page.OperatorBox.Text) = (us.Name, us.Address, us.Contact, us.Phone, "Anna Berger");
                          page.FolderRow.Description = (OperatingSystem.IsMacOS() ? "/Users/anna/Documents/" : @"C:\Users\Anna\Documents\") + T("Löschzertifikate", "Certificates of erasure");
                      }),
                      ("connections", () => window.ShowSettings(Pages.SettingsPage.ConnectionsTab)),
@@ -281,9 +283,16 @@ internal static class Snapshot
     /// <summary>The certificate of one disk, as it comes out of the printer (paper is white in both themes).</summary>
     private static void RenderCertificate(string folder, string theme, SnapshotReport report)
     {
+        using (var list = Reports.CertificateSheet.Create([.. SampleData.Jobs().Select(sample => sample.Job).Where(finished => finished.HasCertificate)]))
+        {
+            using var first = list.Picture(0, 1.4f);
+            first.Save(Path.Combine(folder, $"certificate-list-{theme}.png"));
+            report.Written.Add($"certificate-list-{theme}.png");
+        }
+
         var job = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod });
         using var pages = Reports.CertificateSheet.Create([job]);
-        foreach (var (page, name) in new[] { (0, "certificate"), (1, "certificate-record") })
+        foreach (var (page, name) in new[] { (0, "certificate"), (1, "certificate-record"), (2, "certificate-curves"), (3, "certificate-smart"), (4, "certificate-computer") })
         {
             using var picture = pages.Picture(page, 1.4f);
             picture.Save(Path.Combine(folder, $"{name}-{theme}.png"));

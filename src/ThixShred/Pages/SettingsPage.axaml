@@ -75,8 +75,20 @@
               <mat:MatSettingRow Title="{mat:T Organisation, Organization}" Description="{mat:T 'Steht oben auf jedem Zertifikat, das danach beginnt.', 'Stands at the top of every certificate that begins afterwards.'}">
                 <TextBox x:Name="OrganizationBox" Width="260" MaxLength="120" AutomationProperties.Name="{mat:T Organisation, Organization}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Name" Description="{mat:T 'Wer die Platten löscht. Steht unter der Unterschrift.', 'Who erases the disks. Stands below the signature.'}">
-                <TextBox x:Name="OperatorBox" Width="260" MaxLength="120" AutomationProperties.Name="Name" />
+              <mat:MatSettingRow Title="{mat:T Adresse, Address}">
+                <TextBox x:Name="AddressBox" Width="260" MaxLength="160" Watermark="{mat:T 'Straße, PLZ Ort', 'Street, postcode city'}" AutomationProperties.Name="{mat:T Adresse, Address}" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="{mat:T Ansprechpartner, Contact}">
+                <TextBox x:Name="ContactBox" Width="260" MaxLength="120" AutomationProperties.Name="{mat:T Ansprechpartner, Contact}" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="{mat:T Telefon, Phone}">
+                <TextBox x:Name="PhoneBox" Width="260" MaxLength="60" AutomationProperties.Name="{mat:T Telefon, Phone}" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="{mat:T Wer löscht, Who erases}" Description="{mat:T 'Steht unter der Unterschrift.', 'Stands below the signature.'}">
+                <TextBox x:Name="OperatorBox" Width="260" MaxLength="120" AutomationProperties.Name="{mat:T Wer löscht, Who erases}" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="{mat:T Computer nennen, Name the computer}" Description="{mat:T 'Eine Seite mit Hersteller, Modell, Seriennummer und Prozessor dieses Computers.', 'A page with the maker, model, serial number and processor of this computer.'}">
+                <ToggleSwitch x:Name="ComputerSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T Computer nennen, Name the computer}" />
               </mat:MatSettingRow>
               <controls:ActionBar Margin="0,14,0,0">
                 <Button Click="OnSampleClick">

@@ -191,11 +191,58 @@ internal static class Texts
         WipeState.Erased when job.Method == WipeMethodId.Firmware => job.Compared > 0
             ? T("Die Platte hat sich selbst gelöscht. An allen geprüften Stellen sind die alten Daten weg.", "The disk erased itself. The old data is gone at every place that was checked.")
             : T("Die Platte meldet, dass sie sich gelöscht hat. Vorher war nichts darauf, womit es sich prüfen ließe.", "The disk reports that it erased itself. There was nothing on it before to check it with."),
-        WipeState.Erased => job.Compared > 0 ? F("Überschrieben und geprüft ({0}).", "Overwritten and verified ({0}).", DiskSize(job.Compared)) : T("Überschrieben, nicht geprüft.", "Overwritten, not verified."),
+        WipeState.Erased => (job.Compared > 0 ? F("Überschrieben und geprüft ({0}).", "Overwritten and verified ({0}).", DiskSize(job.Compared)) : T("Überschrieben, nicht geprüft.", "Overwritten, not verified."))
+                            + (job.HiddenBytes > 0 ? " " + F("{0} verbirgt die Platte (HPA/DCO), sie sind NICHT gelöscht.", "The disk hides {0} (HPA/DCO), they are NOT erased.", DiskSize(job.HiddenBytes)) : ""),
         WipeState.Incomplete => Defects(job),
         WipeState.Cancelled when job.Started is not null => T("Die Platte ist nur teilweise überschrieben. Sie gilt nicht als gelöscht.", "The disk is only partly overwritten. It does not count as erased."),
         WipeState.Cancelled => T("Auf der Platte wurde nichts verändert.", "Nothing was changed on the disk."),
         _ => Problem(job),
+    };
+
+    /// <summary>The state as a paper says it: erased, but not what the disk hides, is not simply erased.</summary>
+    public static string Result(WipeJob job) => job is { State: WipeState.Erased, HiddenBytes: > 0 } ? T("Gelöscht, außer versteckten Bereichen", "Erased, except hidden areas") : State(job.State);
+
+    public static string Hidden(HiddenArea? hidden) => hidden?.State switch
+    {
+        HiddenState.None => T("keine", "none"),
+        HiddenState.Found => F("{0} verborgen, NICHT gelöscht", "{0} hidden, NOT erased", DiskSize(hidden.Bytes)),
+        HiddenState.NotApplicable => T("gibt es bei dieser Platte nicht", "this disk has no such areas"),
+        _ => T("ließ sich nicht prüfen", "could not be checked"),
+    };
+
+    public static string Host(HostPart part) => part switch
+    {
+        HostPart.OperatingSystem => T("Betriebssystem", "Operating system"),
+        HostPart.SystemManufacturer or HostPart.BiosVendor or HostPart.BoardManufacturer or HostPart.ChassisManufacturer or HostPart.ProcessorManufacturer => T("Hersteller", "Manufacturer"),
+        HostPart.SystemProduct or HostPart.BoardProduct or HostPart.ProcessorName => T("Modell", "Model"),
+        HostPart.SystemVersion or HostPart.BiosVersion or HostPart.BoardVersion or HostPart.ChassisVersion => T("Version", "Version"),
+        HostPart.SystemSerial or HostPart.BoardSerial or HostPart.ChassisSerial => T("Seriennummer", "Serial number"),
+        HostPart.SystemUuid => "UUID",
+        HostPart.BiosDate => T("Datum", "Date"),
+        HostPart.BoardAssetTag or HostPart.ChassisAssetTag => T("Inventarnummer", "Asset tag"),
+        HostPart.ChassisType => T("Bauform", "Type"),
+        HostPart.ProcessorFamily => T("Familie", "Family"),
+        _ => T("Takt", "Speed"),
+    };
+
+    public static string HostValue(HostFact fact) => fact.Part switch
+    {
+        HostPart.ProcessorSpeed => $"{fact.Value} MHz",
+        HostPart.ChassisType => fact.Value switch
+        {
+            "3" or "4" or "5" or "15" or "16" or "24" => T("Desktop", "Desktop"),
+            "6" or "7" => T("Tower", "Tower"),
+            "8" or "9" or "10" or "14" => T("Notebook", "Notebook"),
+            "11" or "30" => T("Tablet", "Tablet"),
+            "13" => T("All-in-One", "All in one"),
+            "17" => T("Server", "Server"),
+            "23" => T("Rack-Gehäuse", "Rack mount"),
+            "28" or "29" => T("Blade", "Blade"),
+            "31" or "32" => T("2-in-1", "2 in 1"),
+            "35" or "36" => T("Mini-PC", "Mini PC"),
+            _ => F("Nummer {0} nach SMBIOS", "number {0} as of SMBIOS", fact.Value),
+        },
+        _ => fact.Value,
     };
 
     private static string Defects(WipeJob job)

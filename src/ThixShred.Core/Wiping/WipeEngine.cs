@@ -57,6 +57,8 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
     private double _active = order.Stand.ActiveSeconds;
     private double _passSeconds = order.Stand.PassSeconds;
     private long _compared = order.Stand.Compared;
+    private int _retries = order.Stand.Retries;
+    private int _flushErrors = order.Stand.FlushErrors;
     private long _verified;
     private long _toVerify;
     private double _lastSign;
@@ -155,7 +157,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
             return new WipeStand
             {
                 Phase = _phase, Pass = _pass, Offset = _offset, Processed = _processed, ActiveSeconds = _active, PassSeconds = _passSeconds, Passes = [.. _passes],
-                Unwritten = _unwritten.ToList(), Unverified = _unverified.ToList(), Compared = _compared,
+                Unwritten = _unwritten.ToList(), Unverified = _unverified.ToList(), Compared = _compared, Retries = _retries, FlushErrors = _flushErrors,
             };
         }
     }
@@ -300,6 +302,11 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
         catch (IOException exception)
         {
             // the cache could not be emptied: nobody knows what is on the disk
+            lock (_gate)
+            {
+                _flushErrors++;
+            }
+
             EnsureThere(exception);
             throw new WipeStoppedException(WipeProblem.Other, exception.Message);
         }
@@ -564,6 +571,14 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
     /// <summary>A failure is only a defect when the disk is still there; else what looked like defects since the last success is taken back.</summary>
     private void Failed(Exception exception, bool isLast)
     {
+        if (!isLast)
+        {
+            lock (_gate)
+            {
+                _retries++;
+            }
+        }
+
         if (_failures++ == 0)
         {
             _beforeFailures = (_offset, _unwritten.ToList(), _unverified.ToList());

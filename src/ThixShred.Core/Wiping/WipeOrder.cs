@@ -55,6 +55,10 @@ internal sealed record WipeStand
 
     public long Compared { get; init; }
 
+    public int Retries { get; init; }
+
+    public int FlushErrors { get; init; }
+
     public bool IsBeginning => Phase != WipePhase.Verify && Pass == 0 && Offset == 0;
 }
 

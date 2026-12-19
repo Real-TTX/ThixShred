@@ -33,7 +33,7 @@ public sealed class VirtualDiskTests(ITestOutputHelper output)
         ProcessRunner.ForTests = null; // the real diskutil
         IReadOnlyList<DiskDevice> Only() => [.. SystemDisks.List().Where(disk => disk.Id == id)];
         DiskService.ListForTests = Only;
-        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, Only, (disk, _) => SystemDisks.OpenForWiping(disk), id => SystemDisks.ReadHealth(id, mayAskDirectly: true));
+        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, Only, (disk, _) => SystemDisks.OpenForWiping(disk), id => SystemDisks.ReadHealth(id, mayAskDirectly: true), SystemDisks.ReadHidden);
         foreach (var method in new[] { WipeMethodId.Dod, WipeMethodId.Zeros })
         {
             DiskService.Refresh();
@@ -41,7 +41,7 @@ public sealed class VirtualDiskTests(ITestOutputHelper output)
             await WipeService.AddAsync([connected], new WipePlan(method, Verification.Full));
             await TestData.Until(() => WipeService.Queue.All(job => job.IsFinished || job.State == WipeState.Interrupted), $"{method} is done", seconds: 300);
             var job = WipeService.Queue[^1];
-            output.WriteLine($"result: {method}: {job.State} {job.Problem} {job.Detail} {Texts.Speed(job.AverageSpeed)}, {job.Compared} bytes compared");
+            output.WriteLine($"result: {method}: {job.State} {job.Problem} {job.Detail} {Texts.Speed(job.AverageSpeed)}, {job.Compared} bytes compared, hidden areas: {job.HealthBefore?.Hidden?.State}, computer: {job.Host.Count} facts");
             Assert.Equal((WipeState.Erased, device.Size), (job.State, job.Compared));
         }
 

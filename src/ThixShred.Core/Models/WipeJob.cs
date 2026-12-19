@@ -146,6 +146,9 @@ public sealed record WipeJob
     /// <summary>The speed over the progress of the job (bytes per second; 0: not there yet).</summary>
     public IReadOnlyList<float> Curve { get; init; } = [];
 
+    /// <summary>The temperature over the progress of the job (degrees Celsius; 0: not known there).</summary>
+    public IReadOnlyList<float> Heat { get; init; } = [];
+
     /// <summary>Parts that could not be written in at least one pass.</summary>
     public IReadOnlyList<ByteRange> Unwritten { get; init; } = [];
 
@@ -154,6 +157,12 @@ public sealed record WipeJob
 
     /// <summary>Bytes the verification compared.</summary>
     public long Compared { get; init; }
+
+    /// <summary>How often a block failed and was tried again in smaller pieces.</summary>
+    public int Retries { get; init; }
+
+    /// <summary>How often the cache of the disk could not be emptied.</summary>
+    public int FlushErrors { get; init; }
 
     public WipeProblem Problem { get; init; }
 
@@ -170,7 +179,14 @@ public sealed record WipeJob
 
     public string Operator { get; init; } = "";
 
-    public string Organization { get; init; } = "";
+    /// <summary>The organization that erases.</summary>
+    public Party Performer { get; init; } = Party.Nobody;
+
+    /// <summary>Whose disk it is.</summary>
+    public Party Customer { get; init; } = Party.Nobody;
+
+    /// <summary>The computer it was erased at; empty: the person does not want it on the certificate.</summary>
+    public IReadOnlyList<HostFact> Host { get; init; } = [];
 
     /// <summary>The order, the inventory number, whatever the person wrote.</summary>
     public string Note { get; init; } = "";
@@ -207,6 +223,10 @@ public sealed record WipeJob
     [JsonIgnore]
     public double AverageSpeed => ActiveSeconds > 0.01 ? Processed / ActiveSeconds : 0;
 
+    /// <summary>Bytes the disk hides from the system (HPA, DCO): they were not erased.</summary>
+    [JsonIgnore]
+    public long HiddenBytes => HealthBefore?.Hidden is { State: HiddenState.Found, Bytes: var bytes } ? bytes : 0;
+
     [JsonIgnore]
     public long UnwrittenBytes => Unwritten.Sum(range => range.Length);
 
@@ -240,4 +260,4 @@ public sealed record WipeLive
 }
 
 /// <summary>What the person chose for the disks.</summary>
-public sealed record WipePlan(WipeMethodId Method, Verification Verification, string Note = "");
+public sealed record WipePlan(WipeMethodId Method, Verification Verification, string Note = "", Party? Customer = null);

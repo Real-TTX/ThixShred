@@ -21,6 +21,14 @@ internal static class WindowsHealth
         return handle.IsInvalid ? new HealthReport() : SmartReader.Read(new Port(handle, direct is { IsInvalid: false } ? direct : null), direct is { IsInvalid: false });
     }
 
+    /// <summary>The areas the disk hides; asked by the helper process before it writes.</summary>
+    public static HiddenArea ReadHidden(string id)
+    {
+        using var direct = WindowsNative.CreateFileW(id, WindowsNative.GenericRead | WindowsNative.GenericWrite, WindowsNative.FileShareRead | WindowsNative.FileShareWrite, IntPtr.Zero, WindowsNative.OpenExisting, 0, IntPtr.Zero);
+        using var handle = WindowsNative.OpenForQuery(id);
+        return handle.IsInvalid ? new HiddenArea(HiddenState.Unknown) : HiddenAreaReader.Read(new Port(handle, direct.IsInvalid ? null : direct));
+    }
+
     private sealed class Port(SafeFileHandle handle, SafeFileHandle? direct) : ISmartPort
     {
         private const int Sector = 512;
@@ -66,6 +74,56 @@ internal static class WindowsHealth
                    && returned == buffer.Length && (buffer[46] & 0x01) == 0 // the error bit of the status register
                 ? buffer[head..]
                 : null;
+        }
+
+        public AtaAnswer? AskAta(AtaQuestion question)
+        {
+            if (direct is null)
+            {
+                return null;
+            }
+
+            // as above; with 48 bit the high halves of the registers stand before the others, at 32
+            const int head = 48;
+            var length = question.HasData ? Sector : 0;
+            var buffer = new byte[head + length];
+            BitConverter.TryWriteBytes(buffer.AsSpan(0), (ushort)head);
+            BitConverter.TryWriteBytes(buffer.AsSpan(2), (ushort)(0x01 | (question.HasData ? 0x02 : 0) | (question.Is48Bit ? 0x08 : 0)));
+            BitConverter.TryWriteBytes(buffer.AsSpan(8), length);
+            BitConverter.TryWriteBytes(buffer.AsSpan(12), TimeoutSeconds);
+            BitConverter.TryWriteBytes(buffer.AsSpan(24), (long)(question.HasData ? head : 0));
+            byte[] registers = [question.Feature, (byte)(question.HasData ? 1 : 0), 0, 0, 0, (byte)(question.HasData ? 0xA0 : 0xE0), question.Command, 0];
+            registers.CopyTo(buffer, 40);
+            const byte failed = 0x01 | 0x20; // error, device fault
+            if (!WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlAtaPassThrough, buffer, buffer.Length, buffer, buffer.Length, out var returned, IntPtr.Zero) || returned < buffer.Length || (buffer[46] & failed) != 0)
+            {
+                return null;
+            }
+
+            long address = buffer[42] | buffer[43] << 8 | buffer[44] << 16;
+            address |= question.Is48Bit ? (long)buffer[34] << 24 | (long)buffer[35] << 32 | (long)buffer[36] << 40 : (long)(buffer[45] & 0x0F) << 24;
+            return new AtaAnswer(buffer[head..], address);
+        }
+
+        public byte[]? ReadSense(byte[] command)
+        {
+            if (direct is null)
+            {
+                return null;
+            }
+
+            // as below, without data; the disk answers with "check condition", because the command asks for its registers
+            const int head = 56;
+            const int sense = 32;
+            var buffer = new byte[head + sense];
+            BitConverter.TryWriteBytes(buffer.AsSpan(0), (ushort)head);
+            buffer[6] = (byte)command.Length;
+            buffer[7] = sense;
+            buffer[8] = 2; // SCSI_IOCTL_DATA_UNSPECIFIED
+            BitConverter.TryWriteBytes(buffer.AsSpan(16), TimeoutSeconds);
+            BitConverter.TryWriteBytes(buffer.AsSpan(32), head);
+            command.CopyTo(buffer, 36);
+            return WindowsNative.DeviceIoControl(direct, WindowsNative.IoctlScsiPassThrough, buffer, buffer.Length, buffer, buffer.Length, out _, IntPtr.Zero) ? buffer[head..] : null;
         }
 
         public byte[]? ReadScsi(byte[] command, int length)

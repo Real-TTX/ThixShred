@@ -15,6 +15,12 @@ internal interface ISmartPort
     /// <summary>SMART command B0h with this feature (D0h the values, D1h the limits) straight to a SATA disk; 512 bytes. Needs rights.</summary>
     byte[]? ReadAta(byte feature);
 
+    /// <summary>An ATA command that only reads, straight to a SATA disk. Needs rights.</summary>
+    AtaAnswer? AskAta(AtaQuestion question);
+
+    /// <summary>A SCSI command without data whose answer stands in the sense data (SAT: the registers of the ATA command). Needs rights.</summary>
+    byte[]? ReadSense(byte[] command);
+
     /// <summary>A SCSI command with an answer of up to <paramref name="length"/> bytes. Needs rights.</summary>
     byte[]? ReadScsi(byte[] command, int length);
 }

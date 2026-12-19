@@ -47,7 +47,32 @@ public static class SettingsService
     internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) => Save(settings => settings with { Cloud = change(settings.Cloud) });
 
     /// <summary>The method chosen last: no configuration lock.</summary>
-    internal static AppSettings RememberPlan(WipePlan plan) => Save(settings => settings with { Method = plan.Method, Verification = plan.Verification });
+    internal static AppSettings RememberPlan(WipePlan plan) => Save(settings => settings with { Method = plan.Method, Verification = plan.Verification, Customer = plan.Customer?.Name ?? "" });
+
+    /// <summary>A new customer, or another version of a known one. Part of the daily work: no configuration lock.</summary>
+    /// <param name="oldName">The name it had; null: it is new.</param>
+    public static Party SaveCustomer(Party customer, string? oldName = null)
+    {
+        var next = customer.Trimmed();
+        if (next.Name.Length == 0)
+        {
+            throw new BusinessException(T("Gib den Namen des Kunden ein.", "Enter the name of the customer."), "Name");
+        }
+
+        if (SettingsStore.Read().Customers.Any(other => other.Name != oldName && string.Equals(other.Name, next.Name, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            throw new BusinessException(F("Einen Kunden „{0}“ gibt es schon.", "There is already a customer “{0}”.", next.Name), "Name");
+        }
+
+        Save(settings => settings with
+        {
+            Customers = [.. settings.Customers.Where(other => other.Name != oldName).Append(next).OrderBy(other => other.Name, StringComparer.CurrentCultureIgnoreCase)],
+        });
+        return next;
+    }
+
+    /// <summary>Certificates that name this customer keep the name.</summary>
+    public static void RemoveCustomer(string name) => Save(settings => settings with { Customers = [.. settings.Customers.Where(other => other.Name != name)], Customer = settings.Customer == name ? "" : settings.Customer });
 
     private static AppSettings Save(Func<AppSettings, AppSettings> change)
     {

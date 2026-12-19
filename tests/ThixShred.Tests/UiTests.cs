@@ -11,6 +11,7 @@ using ThixShred.Controls;
 using ThixShred.Core.Business;
 using ThixShred.Core.Infrastructure;
 using ThixShred.Core.Models;
+using ThixShred.Dialogs;
 using ThixShred.Pages;
 
 [assembly: AvaloniaTestApplication(typeof(ThixShred.Tests.UiTestApp))]
@@ -177,6 +178,47 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void The_customer_is_chosen_with_the_disks_and_stands_beside_the_confirmation()
+    {
+        using var data = new TestData();
+        var disk = data.Connect("SN-1");
+        SettingsService.SaveCustomer(new Party("Stadtwerke", "Am Hafen 3"));
+        var window = Open();
+        window.ShowPlan([disk]);
+        Settle(window);
+        var page = Assert.IsType<WipePage>(window.CurrentPage);
+        Assert.Equal((0, "Zertifikat ohne Kunde"), (page.CustomerBox.SelectedIndex, page.ForText));
+        page.CustomerBox.SelectedIndex = 1;
+        Settle(window);
+        Assert.Equal("Zertifikat für Stadtwerke", page.ForText);
+
+        // a new one in its dialog: a name that exists already is refused there
+        var dialog = new CustomerDialog();
+        dialog.Show(window);
+        Settle(window);
+        dialog.NameBox.Text = "stadtwerke";
+        dialog.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Null(dialog.Customer);
+        Assert.True(dialog.IsVisible);
+        (dialog.NameBox.Text, dialog.AddressBox.Text) = ("Praxis Dr. Klein", "Markt 1");
+        dialog.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Markt 1", dialog.Customer?.Address);
+        Assert.False(dialog.IsVisible);
+
+        page.ConfirmBox.Text = WipePage.ConfirmationWord;
+        Settle(window);
+        Click(window, page.StartButton);
+        WaitUntil(window, () => WipeService.History.Count == 1);
+        Assert.Equal("Am Hafen 3", WipeService.History[0].Customer.Address);
+
+        // the same customer is chosen again the next time, in plain sight
+        window.ShowPlan([disk]);
+        Settle(window);
+        Assert.Equal("Zertifikat für Stadtwerke", ((WipePage)window.CurrentPage!).ForText);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void The_page_of_a_disk_shows_every_smart_value()
     {
         using var data = new TestData();
@@ -276,7 +318,7 @@ public sealed class UiTests
 
         using (var good = Reports.CertificateSheet.Create([jobs.First(job => job is { State: WipeState.Erased, Method: WipeMethodId.Dod })]))
         {
-            Assert.Equal(2, good.Count);
+            Assert.Equal(5, good.Count);
             Assert.Contains("Löschzertifikat", good.Texts);
             Assert.Contains("GELÖSCHT", good.Texts);
             Assert.Contains(good.Texts, text => text.StartsWith("Nr. TS-", StringComparison.Ordinal));

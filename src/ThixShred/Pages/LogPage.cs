@@ -117,7 +117,8 @@ public sealed class LogPage : UserControl, IShredPage
         [
             T("Modell", "Model"), T("Seriennummer", "Serial number"), T("Größe (Byte)", "Size (bytes)"), T("Art", "Kind"), T("Ergebnis", "Result"), T("Verfahren", "Method"), T("Prüfung", "Verification"),
             T("Geprüft (Byte)", "Verified (bytes)"), T("Nicht überschrieben (Byte)", "Not overwritten (bytes)"), T("Nicht bestätigt (Byte)", "Not confirmed (bytes)"), T("Begonnen", "Started"), T("Fertig", "Finished"), T("Minuten", "Minutes"),
-            T("Notiz", "Note"), T("Bearbeiter", "Operator"), T("Organisation", "Organization"), T("Computer", "Computer"), "ThixShred",
+            T("Versteckt (Byte)", "Hidden (bytes)"), T("Schreibfehler", "Write errors"), T("Prüffehler", "Verification errors"), T("Neu versucht", "Tried again"),
+            T("Kunde", "Customer"), T("Notiz", "Note"), T("Bearbeiter", "Operator"), T("Organisation", "Organization"), T("Computer", "Computer"), "ThixShred", T("Zertifikat", "Certificate"),
         ];
         var separator = IsGerman ? ';' : ',';
         string Line(IEnumerable<string> cells) => string.Join(separator, cells.Select(cell => cell.IndexOfAny([separator, '"', '\n', '\r']) >= 0 ? $"\"{cell.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : Harmless(cell)));
@@ -125,8 +126,10 @@ public sealed class LogPage : UserControl, IShredPage
         static string Number(long value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var lines = jobs.Select(job => Line(
         [
-            job.Model, job.Serial, Number(job.Size), Texts.Kind(job.Bus, job.IsSolidState), Texts.State(job.State), Texts.Method(job.Method), Texts.Verify(job.Verification), Number(job.Compared), Number(job.UnwrittenBytes),
-            Number(job.UnverifiedBytes), Time(job.Started), Time(job.Finished), Number((long)Math.Round(job.ActiveSeconds / 60)), job.Note, job.Operator, job.Organization, job.Computer, job.Version,
+            job.Model, job.Serial, Number(job.Size), Texts.Kind(job.Bus, job.IsSolidState), Texts.Result(job), Texts.Method(job.Method), Texts.Verify(job.Verification), Number(job.Compared), Number(job.UnwrittenBytes),
+            Number(job.UnverifiedBytes), Time(job.Started), Time(job.Finished), Number((long)Math.Round(job.ActiveSeconds / 60)), 
+            job.HealthBefore?.Hidden is { State: not HiddenState.Unknown } ? Number(job.HiddenBytes) : "", Number(job.Unwritten.Count), Number(job.Unverified.Count), Number(job.Retries),
+            job.Customer.Name, job.Note, job.Operator, job.Performer.Name, job.Computer, job.Version, job.State == WipeState.Erased ? job.CertificateNumber : "",
         ]));
         File.WriteAllLines(path, [Line(head), .. lines], new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }
@@ -142,7 +145,7 @@ public sealed class LogPage : UserControl, IShredPage
 
     private static Control Result(WipeJob job)
     {
-        var (icon, colour) = Texts.StateLook(job.State);
+        var (icon, colour) = job is { State: WipeState.Erased, HiddenBytes: > 0 } ? ("alert", "Mat.WarningText") : Texts.StateLook(job.State);
         return Look.State(icon, colour, Texts.State(job.State), Texts.Outcome(job));
     }
 

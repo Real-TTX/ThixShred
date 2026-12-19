@@ -84,6 +84,9 @@ public enum DiskHealth
 /// <summary>The SMART values that matter here; null: the disk does not tell the value.</summary>
 public sealed record HealthReport
 {
+    /// <summary>The parts of the disk it keeps from the system; null: nobody asked.</summary>
+    public HiddenArea? Hidden { get; init; }
+
     public DiskHealth Verdict { get; init; }
 
     public SmartSource Source { get; init; }
@@ -121,3 +124,18 @@ public sealed record HealthReport
         return this with { Verdict = verdict };
     }
 }
+
+/// <summary>Whether a disk hides sectors. The numbers are stored.</summary>
+public enum HiddenState
+{
+    /// <summary>The disk, its dock or the system did not answer.</summary>
+    Unknown = 0,
+    None = 1,
+    Found = 2,
+
+    /// <summary>This kind of disk has no such areas.</summary>
+    NotApplicable = 3,
+}
+
+/// <summary>Sectors at the end of a SATA disk that the system does not see: a host protected area (HPA), or a size reduced by device configuration overlay (DCO). Overwriting does not reach them.</summary>
+public sealed record HiddenArea(HiddenState State, long Bytes = 0);

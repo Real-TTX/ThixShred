@@ -30,7 +30,7 @@ internal static class SampleData
         IsDemo = true;
         DiskService.ListForTests = () => Disks;
         SmartService.ReadForTests = HealthOf;
-        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, () => Disks, (device, order) => new SimulatedDisk(device, order, SpeedOf(device), device.Number == DefectiveNumber ? 3 * Gigabyte / 4096 * 4096 : -1), HealthOf);
+        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, () => Disks, (device, order) => new SimulatedDisk(device, order, SpeedOf(device), device.Number == DefectiveNumber ? 3 * Gigabyte / 4096 * 4096 : -1), HealthOf, HiddenOf);
         if (SettingsService.Get().ProtectedDisks.Count == 0)
         {
             DiskService.Protect([Protected], true);
@@ -94,6 +94,19 @@ internal static class SampleData
         }.Judge();
     }
 
+    internal static Party Performer => new("Berger IT-Service", T("Lindenstraße 12, 50674 Köln", "12 Linden Street, 50674 Cologne"), "Anna Berger", "+49 221 5550123");
+
+    internal static Party Customer => new(T("Stadtwerke Musterstadt", "Musterstadt Utilities"), T("Am Hafen 3, 12345 Musterstadt", "3 Harbour Road, 12345 Musterstadt"), "Jonas Weber", "+49 30 5550177");
+
+    internal static IReadOnlyList<HostFact> Host { get; } =
+    [
+        new(HostPart.OperatingSystem, "Microsoft Windows 10.0.26300"), new(HostPart.SystemManufacturer, "Supermicro"), new(HostPart.SystemProduct, "SYS-540A-TR"), new(HostPart.SystemVersion, "0123456789"),
+        new(HostPart.SystemSerial, "S412987X1A05512"), new(HostPart.SystemUuid, "3A5B7C1D-4E2F-4A60-9B8C-7D6E5F4A3B2C"), new(HostPart.BiosVendor, "American Megatrends International"), new(HostPart.BiosVersion, "1.4a"),
+        new(HostPart.BiosDate, "09/12/2025"), new(HostPart.BoardManufacturer, "Supermicro"), new(HostPart.BoardProduct, "X12SPA-TF"), new(HostPart.BoardVersion, "1.02"), new(HostPart.BoardSerial, "ZM21AS600417"),
+        new(HostPart.ChassisManufacturer, "Supermicro"), new(HostPart.ChassisType, "17"), new(HostPart.ChassisSerial, "C7470LK10N50212"), new(HostPart.ProcessorManufacturer, "Intel(R) Corporation"),
+        new(HostPart.ProcessorName, "Intel(R) Xeon(R) W-3345 CPU @ 3.00GHz"), new(HostPart.ProcessorFamily, "Intel64 Family 6 Model 106 Stepping 6, GenuineIntel"), new(HostPart.ProcessorSpeed, "3000"),
+    ];
+
     /// <summary>The queue in the middle of the work: some are done, one has a defect, most are running, the rest waits.</summary>
     public static IReadOnlyList<(WipeJob Job, WipeLive Live)> Jobs()
     {
@@ -107,8 +120,8 @@ internal static class SampleData
             var job = new WipeJob
             {
                 Id = new Guid(device.Number, 0x5348, 0x5244, 1, 2, 3, 4, 5, 6, 7, 8), DiskId = device.Id, Model = device.Model, Serial = device.Serial, Size = device.Size, Bus = device.Bus,
-                IsSolidState = device.IsSolidState, Contents = string.Join(", ", device.Volumes.Select(volume => $"{volume.MountPoint} {volume.Label}".Trim())), HealthBefore = HealthOf(device.Id), Method = method,
-                Verification = Verification.Sample, Seed = new string('5', 64), Created = now.AddHours(-9), Started = now.AddHours(-9), Operator = "Anna Berger", Organization = "Berger IT-Service",
+                IsSolidState = device.IsSolidState, Contents = string.Join(", ", device.Volumes.Select(volume => $"{volume.MountPoint} {volume.Label}".Trim())), HealthBefore = HealthOf(device.Id) with { Hidden = HiddenOf(device.Id) }, Method = method,
+                Verification = Verification.Sample, Seed = new string('5', 64), Created = now.AddHours(-9), Started = now.AddHours(-9), Operator = "Anna Berger", Performer = Performer, Customer = Customer, Host = Host,
                 Note = "Auftrag 2026-118", Computer = AppInfo.MachineName, Version = AppInfo.Version,
             };
             if (index < 7 || device.Bus == DiskBus.Nvme)
@@ -121,7 +134,7 @@ internal static class SampleData
                 {
                     CertificatePath = @"C:\Users\Anna\Documents\" + $"{T("Löschzertifikate", "Certificates of erasure")}\\{device.Serial}.pdf",
                     State = isBad ? WipeState.Incomplete : WipeState.Erased, Finished = now.AddHours(-hours), Started = now.AddHours(-hours).AddSeconds(-(bytes > 0 ? bytes / average : 74)),
-                    Fraction = 1, Processed = bytes, ActiveSeconds = bytes > 0 ? bytes / average : 74, Compared = bytes > 0 ? device.Size / 10 : 8_192_000, Curve = CurveOf(device, speed, 1),
+                    Fraction = 1, Processed = bytes, ActiveSeconds = bytes > 0 ? bytes / average : 74, Compared = bytes > 0 ? device.Size / 10 : 8_192_000, Curve = CurveOf(device, speed, 1), Heat = HeatOf(device),
                     Phase = WipePhase.Verify, Unwritten = isBad ? [new ByteRange(1_873_741_824, 24_576), new ByteRange(2_147_614_720, 4096)] : [], HealthAfter = HealthOf(device.Id, bytes > 0 ? bytes / average / 3600 : 0),
                     Passes = method == WipeMethodId.Firmware
                         ? [new PassRecord(WipePhase.Firmware, 1, "", device.Size, 74)]
@@ -154,6 +167,15 @@ internal static class SampleData
 
         // what works stands above what waits, what is done below
         return [.. samples.OrderBy(sample => sample.Item1.IsActive ? 0 : sample.Item1.State == WipeState.Waiting ? 1 : 2)];
+    }
+
+    /// <summary>No invented disk hides anything; SAS and NVMe disks cannot.</summary>
+    private static HiddenArea HiddenOf(string id) => new(Disks.First(disk => disk.Id == id).Bus switch { DiskBus.Sata => HiddenState.None, DiskBus.Usb => HiddenState.Unknown, _ => HiddenState.NotApplicable });
+
+    private static float[] HeatOf(DiskDevice device)
+    {
+        var top = PlainHealthOf(device.Id).Temperature ?? 40;
+        return [.. Enumerable.Range(0, WipeJob.CurvePoints).Select(point => (float)(top - 12 * Math.Exp(-point / 9.0) + Math.Round(Math.Sin(point / 11.0))))];
     }
 
     private static float[] CurveOf(DiskDevice device, double speed, double fraction)

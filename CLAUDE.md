@@ -23,6 +23,8 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 - **Nothing that went wrong is ever called erased.** What could not be written is `Unwritten`, what could not be read back or held something else is `Unverified`; with either the state is `Incomplete`. The certificate claims
   Clear or Purge only for `Erased`, calls a sample a sample (`CertificateSheet.Proof`) and tells what overwriting cannot reach (`AddLimits`). Papers of the demo carry "DEMO" across every page and never go to MatCloud.
 - **Reading SMART never writes.** `SmartReader` may send only SMART READ DATA / READ THRESHOLDS, LOG SENSE and READ DEFECT DATA (`SmartTests.Only_reading_commands_are_ever_sent`).
+  `HiddenAreaReader` may send only IDENTIFY DEVICE, READ NATIVE MAX ADDRESS (EXT), GET NATIVE MAX ADDRESS EXT (78h/0000h) and DEVICE CONFIGURATION IDENTIFY (B1h/C2h): their neighbours change the disk for good
+  (`SmartTests.Looking_for_hidden_areas_only_asks`). Nobody removes an HPA or DCO here.
 - **One writer per disk over all processes** (`DiskClaim`): a helper that is still finishing its last block and a new one must not meet on one disk.
 - **Tests and agents never erase a real disk and never run diskpart on a computer of ours.** `DiskService.ListForTests` and `ElevatedHelper.ServeForTests` give every test disks in memory; between tests no disk is there and
   no helper starts (`TestSandbox`). The one exception, `VirtualDiskTests`, needs `THIXSHRED_VIRTUAL_DISK`, refuses everything that is not virtual or larger than 2 GB, and runs in `wipe-check.yml` (or with
@@ -77,6 +79,11 @@ src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage 
   fragen" asks through the helper (ATA and SCSI pass-through, SAT 16/12). macOS only tells healthy or not. A table counts only when its checksum is right.
 - **Certificates:** `CertificateKeeper` listens to `WipeService` and writes one PDF per disk and a list per queue (".part", then moved; an existing name gets " (2)"). Whatever goes wrong is shown, never
   swallowed. The number `TS-yyyyMMdd-XXXXXXXX` comes from the job and never changes.
+- **What the certificate holds** follows the one of ShredOS (nwipe 0.43), the person asked for all of it (`CertificateTests.The_certificate_holds_everything_the_one_of_ShredOS_holds`): the framed page with both parties
+  (`Party`), the disk, the erasure, seal, signature and barcode (`Code128`: model:serial); the record; speed and temperature (`WipeJob.Curve`, `Heat`, 120 points, two charts, never two axes); all SMART values; the computer
+  (`HostReader`: SMBIOS or system_profiler, the person can leave it out). Everything is copied into the job when it is made: a customer renamed later changes no certificate.
+- **Hidden areas** are looked for once, by the helper, before it writes. "None" is only said when the disk said it; found ones stay, and the certificate says on its first page that they were not erased
+  (`WipeJob.HiddenBytes`, `Texts.Result`).
 - **MatCloud:** `CloudService` uploads every certificate without `CloudFileId` into "Löschzertifikate/<year>" of the Drive (guest app). The folder is known by its number, so it may be renamed; a trashed one is made anew.
   507 = no room, 401 = signed out; both keep the certificates waiting. A public page to check a certificate (QR code) would be a service of MatCloud for all apps, not code here.
 - **No waiting on the thread of the window:** everything in `Business/` that the window may wait for uses `ConfigureAwait(false)`.
@@ -100,6 +107,6 @@ src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage 
 ## Verified, and not
 
 Verified on 19.12.2026: the whole way on macOS with an attached disk image on the Mac mini (a FAT32 volume with 60,000 markers; afterwards every byte of the raw file is zero), and the
-SMART values of one NVMe SSD on Windows without administrator rights. Not verified yet: the Windows way on a
-virtual disk (`wipe-check.yml` is written, but has not run), real disks of any kind, docks and controllers, the UAC start of the helper, the password dialog of macOS, NVMe Sanitize on a real SSD, the resting of hot disks with
-real temperatures, SMART through ATA and SCSI pass-through (docks, SAS) on real hardware, the upload to a real MatCloud (contract 1.40.0 and MatDrive.Module 1.10.0 are prepared on branches `feature/shred`, not live).
+SMART values of one NVMe SSD on Windows without administrator rights. The Windows way on a virtual disk of 96 MB with two mounted volumes and an open file (`wipe-check.yml`: 160,000 markers
+before, none after, every byte zero). Not verified yet: real disks of any kind, docks and controllers, the UAC start of the helper, the password dialog of macOS, NVMe Sanitize on a real SSD, the resting of hot disks with
+real temperatures, SMART and the search for hidden areas through ATA and SCSI pass-through (SATA, docks, SAS) on real hardware, the upload to a real MatCloud (contract 1.40.0 and MatDrive.Module 1.10.0 are prepared on branches `feature/shred`, not live).

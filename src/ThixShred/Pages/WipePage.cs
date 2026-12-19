@@ -6,6 +6,7 @@ using MatDesktop;
 using ThixShred.Controls;
 using ThixShred.Core.Business;
 using ThixShred.Core.Models;
+using ThixShred.Dialogs;
 
 namespace ThixShred.Pages;
 
@@ -22,9 +23,14 @@ public sealed class WipePage : UserControl, IShredPage
     private readonly ListBox _methods = new() { SelectionMode = SelectionMode.Single | SelectionMode.AlwaysSelected };
     private readonly ComboBox _verification = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly MatFormField _verificationField;
+    private readonly ComboBox _customer = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _newCustomer = IconButton("plus", T("Neuer Kunde", "New customer"));
+    private readonly Button _editCustomer = IconButton("edit", T("Kunde bearbeiten", "Edit customer"));
+    private readonly Button _removeCustomer = IconButton("trash", T("Kunde entfernen", "Remove customer"));
     private readonly TextBox _note = FormFields.TextBox(T("z. B. Auftrag 2026-118", "e.g. order 2026-118"));
     private readonly TextBox _confirm = FormFields.TextBox();
     private readonly TextBlock _estimate = Look.Muted("");
+    private readonly TextBlock _for = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly Button _start;
     private readonly Button _back = PageLayout.Back();
     private bool _isStarting;
@@ -46,6 +52,11 @@ public sealed class WipePage : UserControl, IShredPage
         _verification.ItemsSource = Enum.GetValues<Verification>().Select(Texts.Verify).ToList();
         _verification.SelectedIndex = (int)settings.Verification;
         _verification.SelectionChanged += (_, _) => Update();
+        ShowCustomers(settings.Customer);
+        _customer.SelectionChanged += (_, _) => Update();
+        _newCustomer.Click += async (_, _) => await EditCustomerAsync(null);
+        _editCustomer.Click += async (_, _) => await EditCustomerAsync(Customer);
+        _removeCustomer.Click += async (_, _) => await RemoveCustomerAsync();
         _note.MaxLength = 200;
         _confirm.TextChanged += (_, _) => Update();
 
@@ -56,6 +67,12 @@ public sealed class WipePage : UserControl, IShredPage
         _back.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowDisks();
 
         _verificationField = FormFields.Field(T("Prüfung danach", "Verification afterwards"), _verification, "Verification");
+        var customers = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 6, Children = { _customer, _newCustomer, _editCustomer, _removeCustomer } };
+        foreach (var (button, column) in new[] { (_newCustomer, 1), (_editCustomer, 2), (_removeCustomer, 3) })
+        {
+            Grid.SetColumn(button, column);
+        }
+
         var left = new StackPanel { Margin = new Thickness(0, 0, 20, 8), Children = { Heading(T("Verfahren", "Method")), _methods } };
         var right = new StackPanel
         {
@@ -67,6 +84,7 @@ public sealed class WipePage : UserControl, IShredPage
                 _volumes,
                 _hint,
                 _verificationField,
+                FormFields.Field(T("Kunde fürs Zertifikat", "Customer for the certificate"), customers, "Customer"),
                 FormFields.Field(T("Notiz fürs Zertifikat", "Note for the certificate"), _note, "Note"),
             },
         };
@@ -77,7 +95,7 @@ public sealed class WipePage : UserControl, IShredPage
         var question = new TextBlock { Text = F("Tippe {0}, um zu bestätigen:", "Type {0} to confirm:", ConfirmationWord), VerticalAlignment = VerticalAlignment.Center };
         _confirm.Width = 180;
         AutomationProperties.SetName(_confirm, question.Text);
-        var confirmation = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Child = Look.Line(12, question, _confirm) }.Use(Border.BorderBrushProperty, "Mat.Border");
+        var confirmation = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Child = ConfirmLine(question) }.Use(Border.BorderBrushProperty, "Mat.Border");
         DockPanel.SetDock(confirmation, Dock.Bottom);
         Content = PageLayout.Form(PageLayout.Header(new TextBlock { Text = title }, _estimate), _message,
             new DockPanel { Children = { confirmation, new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Children = { Scroll(left), second } } } }, new ActionBar { Children = { _start, _back } });
@@ -92,6 +110,13 @@ public sealed class WipePage : UserControl, IShredPage
 
     public ComboBox VerificationBox => _verification;
 
+    public ComboBox CustomerBox => _customer;
+
+    /// <summary>The words beside the confirmation (tests).</summary>
+    public string ForText => _for.Text ?? "";
+
+    public Button NewCustomerButton => _newCustomer;
+
     public TextBox NoteBox => _note;
 
     public TextBox ConfirmBox => _confirm;
@@ -103,6 +128,12 @@ public sealed class WipePage : UserControl, IShredPage
     public InfoBar Hint => _hint;
 
     public InfoBar Volumes => _volumes;
+
+    /// <summary>The customers as the choice shows them: never looked up by their place in the settings, which may have changed since.</summary>
+    private IReadOnlyList<Party> _customers = [];
+
+    /// <summary>The chosen customer; null: the certificate names none.</summary>
+    private Party? Customer => _customer.SelectedIndex > 0 ? _customers[_customer.SelectedIndex - 1] : null;
 
     private WipeMethodId Method => _methods.SelectedItem is WipeMethodId method ? method : WipeMethodId.Zeros;
 
@@ -126,7 +157,7 @@ public sealed class WipePage : UserControl, IShredPage
         {
             _message.Hide();
             var window = Ui.WindowOf(this) as MainWindow;
-            await WipeService.AddAsync(_devices, new WipePlan(Method, Method == WipeMethodId.Firmware ? Verification.Sample : Verification, _note.Text ?? ""));
+            await WipeService.AddAsync(_devices, new WipePlan(Method, Method == WipeMethodId.Firmware ? Verification.Sample : Verification, _note.Text ?? "", Customer));
             window?.ShowQueue();
         }
         catch (BusinessException exception)
@@ -140,6 +171,57 @@ public sealed class WipePage : UserControl, IShredPage
         finally
         {
             _isStarting = false;
+            Update();
+        }
+    }
+
+    /// <summary>Whose name the certificates will carry stands beside the confirmation: the choice itself may be out of sight, and the customer chosen last is chosen again.</summary>
+    private Grid ConfirmLine(TextBlock question)
+    {
+        _for.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(_confirm, 1);
+        Grid.SetColumn(_for, 2);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 12, Children = { question, _confirm, _for } };
+    }
+
+    private static Button IconButton(string icon, string text)
+    {
+        var button = new Button { Content = new MatIcon { Icon = icon, Size = 16 }, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(button, text);
+        AutomationProperties.SetName(button, text);
+        return button;
+    }
+
+    private void ShowCustomers(string chosen)
+    {
+        _customers = SettingsService.Get().Customers;
+        _customer.ItemsSource = new[] { T("Kein Kunde", "No customer") }.Concat(_customers.Select(customer => customer.Name)).ToList();
+        _customer.SelectedIndex = _customers.ToList().FindIndex(customer => customer.Name == chosen) + 1;
+    }
+
+    private async Task EditCustomerAsync(Party? customer)
+    {
+        if (Ui.WindowOf(this) is not { } window)
+        {
+            return;
+        }
+
+        var dialog = new CustomerDialog(customer);
+        await dialog.ShowDialog(window);
+        if (dialog.Customer is { } saved)
+        {
+            ShowCustomers(saved.Name);
+            Update();
+        }
+    }
+
+    private async Task RemoveCustomerAsync()
+    {
+        if (Customer is { } customer && await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ entfernen?", "Remove “{0}”?", customer.Name),
+                T("Der Kunde steht dann nicht mehr zur Auswahl. Zertifikate, die es schon gibt, behalten seinen Namen.", "The customer can no longer be chosen then. Certificates that exist already keep the name."), T("Entfernen", "Remove"), isDestructive: true))
+        {
+            SettingsService.RemoveCustomer(customer.Name);
+            ShowCustomers("");
             Update();
         }
     }
@@ -171,7 +253,7 @@ public sealed class WipePage : UserControl, IShredPage
         }
 
         var scroll = Scroll(list);
-        scroll.MaxHeight = 250;
+        scroll.MaxHeight = 200;
         return new Border { Child = scroll, Margin = new Thickness(0, 0, 0, 12) }.Themed("MatCard");
     }
 
@@ -200,7 +282,10 @@ public sealed class WipePage : UserControl, IShredPage
                          + (_devices.Count == 1 ? F("dauert geschätzt {0}", "takes an estimated {0}", longest) : F("die langsamste braucht geschätzt {0}", "the slowest takes an estimated {0}", longest));
         ShowHint(isFirmware);
         _start.IsEnabled = IsConfirmed && !_isStarting;
-        foreach (var control in new Control[] { _methods, _note, _confirm, _back })
+        _for.Text = Customer is { } customer ? F("Zertifikat für {0}", "Certificate for {0}", customer.Name) : T("Zertifikat ohne Kunde", "Certificate without a customer");
+        _for.Use(TextBlock.ForegroundProperty, Customer is null ? "Mat.TextMuted" : "Mat.Text");
+        _editCustomer.IsEnabled = _removeCustomer.IsEnabled = !_isStarting && Customer is not null;
+        foreach (var control in new Control[] { _methods, _customer, _newCustomer, _note, _confirm, _back })
         {
             control.IsEnabled = !_isStarting;
         }

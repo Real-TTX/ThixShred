@@ -105,6 +105,16 @@ public sealed class PaperPages : IDisposable
     /// <summary>Draws on the current page whatever it wants.</summary>
     internal void Draw(Action<SKCanvas> draw) => _pages[^1].Add(draw);
 
+    /// <summary>Draws on the current page only to see how far it reaches; nothing of it stays.</summary>
+    internal float Try(Func<float> draw)
+    {
+        var (page, drawings, texts) = (_pages[^1], _pages[^1].Count, Texts.Count);
+        var reached = draw();
+        page.RemoveRange(drawings, page.Count - drawings);
+        Texts.RemoveRange(texts, Texts.Count - texts);
+        return reached;
+    }
+
     /// <summary>Something a drawing needs until the pages are written (a picture).</summary>
     internal void Keep(IDisposable thing) => _kept.Add(thing);
 
@@ -144,8 +154,8 @@ public sealed class PaperPages : IDisposable
         Put(text, (Width - Parts(text, paint).Sum(part => part.Paint.MeasureText(part.Text))) / 2, y, paint);
     }
 
-    /// <summary>Lines in the middle of the page, as many as the text needs.</summary>
-    internal void Paragraph(string text, float y, float width, float size, bool isBold)
+    /// <summary>Lines in the middle of the page, as many as the text needs; returns the base line of the last one.</summary>
+    internal float Paragraph(string text, float y, float width, float size, bool isBold)
     {
         Texts.Add(text);
         var paint = Ink(size, isBold, SKColors.Black);
@@ -154,6 +164,8 @@ public sealed class PaperPages : IDisposable
             Put(line, (Width - Parts(line, paint).Sum(part => part.Paint.MeasureText(part.Text))) / 2, y, paint);
             y += size * 1.45f;
         }
+
+        return y - size * 1.45f;
     }
 
     /// <summary>A text in a column, as many lines as it needs; returns the base line of the last one.</summary>
@@ -199,6 +211,151 @@ public sealed class PaperPages : IDisposable
         return made;
     }
 
+    /// <summary>Names and values on one line each, in a column; returns the base line of the next one.</summary>
+    internal float Rows(float left, float y, float width, float nameWidth, IEnumerable<(string Name, string Value)> rows)
+    {
+        foreach (var (name, value) in rows)
+        {
+            At(name, left, y, 8.5f, isBold: false, SKColors.DimGray, nameWidth - 6);
+            y = Block(value, left + nameWidth, y, width - nameWidth, 9.5f, isBold: true) + 16;
+        }
+
+        return y;
+    }
+
+    /// <summary>A barcode over the middle of the page, with what it says below it.</summary>
+    internal void Barcode(string text, float y, float height, float widest)
+    {
+        const float module = 1.05f;
+        var modules = Code128.Encode(text);
+        var width = Math.Min(widest, modules.Length * module);
+        var left = (Width - width) / 2;
+        Draw(canvas =>
+        {
+            // not smoothed: the edges have to be sharp
+            using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill };
+            var step = width / modules.Length;
+            for (var at = 0; at < modules.Length;)
+            {
+                var end = at;
+                while (end < modules.Length && modules[end] == modules[at])
+                {
+                    end++;
+                }
+
+                if (modules[at])
+                {
+                    canvas.DrawRect(left + at * step, y, (end - at) * step, height, ink);
+                }
+
+                at = end;
+            }
+        });
+        Centered(text, y + height + 10, 7.5f, isBold: false, SKColors.DimGray);
+    }
+
+    /// <summary>One curve over the progress of a job (0 to 100 %): what is not known is a gap. The average is a dashed line with its name.</summary>
+    internal void Chart(IReadOnlyList<float> points, float height, SKColor colour, float bottom, Func<double, string> label)
+    {
+        const float axis = 62;
+        var known = points.Where(point => point > 0).ToList();
+        if (known.Count < 2)
+        {
+            return;
+        }
+
+        Need(height + 34);
+        var (left, right, top) = (Side + axis, Width - Side - 4, _y);
+        var foot = top + height;
+        var ticks = Ticks(bottom, known.Max());
+        var (low, high) = (ticks[0], ticks[^1]);
+        float Y(double value) => foot - (float)((value - low) / (high - low)) * height;
+        float X(double place) => left + (float)place * (right - left);
+        var muted = Ink(7.5f, isBold: false, SKColors.DimGray);
+        var strong = Ink(8, isBold: true, SKColors.Black);
+        var average = known.Average();
+        string Tick(double value) => value == 0 ? "0" : label(value);
+        foreach (var text in ticks.Select(Tick))
+        {
+            Texts.Add(text);
+        }
+
+        Texts.Add(F("Schnitt {0}", "Average {0}", label(average)));
+        var averageText = Texts[^1];
+        Draw(canvas =>
+        {
+            using var grid = new SKPaint { Color = new SKColor(225, 225, 225), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
+            using var line = new SKPaint { Color = colour, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+            using var wash = new SKPaint { Color = colour.WithAlpha(24), IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var dash = SKPathEffect.CreateDash([5, 3.5f], 0);
+            using var reference = new SKPaint { Color = SKColors.DimGray, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1, PathEffect = dash };
+            foreach (var tick in ticks)
+            {
+                canvas.DrawLine(left, Y(tick), right, Y(tick), grid);
+                var text = Tick(tick);
+                canvas.DrawText(text, left - 7 - muted.MeasureText(text), Y(tick) + 2.6f, muted);
+            }
+
+            for (var part = 0; part <= 4; part++)
+            {
+                var text = F("{0} %", "{0}%", part * 25);
+                canvas.DrawText(text, X(part / 4.0) - muted.MeasureText(text) * (part == 4 ? 1 : part == 0 ? 0 : 0.5f), foot + 12, muted);
+            }
+
+            canvas.DrawLine(left, Y(average), right, Y(average), reference);
+            using var path = new SKPath();
+            for (var index = 0; index < points.Count;)
+            {
+                if (points[index] <= 0)
+                {
+                    index++;
+                    continue;
+                }
+
+                using var area = new SKPath();
+                var first = X((index + 0.5) / points.Count);
+                area.MoveTo(first, foot);
+                path.MoveTo(first, Y(points[index]));
+                var last = first;
+                for (; index < points.Count && points[index] > 0; index++)
+                {
+                    last = X((index + 0.5) / points.Count);
+                    path.LineTo(last, Y(points[index]));
+                    area.LineTo(last, Y(points[index]));
+                }
+
+                area.LineTo(last, foot);
+                area.Close();
+                canvas.DrawPath(area, wash);
+            }
+
+            canvas.DrawPath(path, line);
+
+            // the name of the dashed line, on a white ground so that the curve does not cross it
+            var (width, at) = (strong.MeasureText(averageText), Y(average) < top + 16 ? Y(average) + 12 : Y(average) - 5);
+            using var ground = new SKPaint { Color = SKColors.White.WithAlpha(225), Style = SKPaintStyle.Fill };
+            canvas.DrawRect(right - width - 6, at - 8.5f, width + 6, 11.5f, ground);
+            canvas.DrawText(averageText, right - width - 3, at, strong);
+        });
+        _y = foot + 34;
+    }
+
+    /// <summary>Round numbers from the bottom to above the highest value: four to six of them.</summary>
+    private static List<double> Ticks(double bottom, double highest)
+    {
+        var raw = Math.Max(1e-6, highest - bottom) / 4;
+        var power = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+        var step = new[] { 1, 2, 2.5, 5, 10 }.Select(factor => factor * power).First(candidate => candidate >= raw);
+        var low = Math.Floor(bottom / step) * step;
+        var ticks = new List<double> { low };
+        while (ticks[^1] < highest)
+        {
+            ticks.Add(ticks[^1] + step);
+        }
+
+        return ticks;
+    }
+
     /// <summary>What follows begins on a page of its own.</summary>
     public void NewPage()
     {
@@ -224,6 +381,22 @@ public sealed class PaperPages : IDisposable
 
             _y += 2;
         }
+    }
+
+    /// <summary>Two lines to write on, below what stands on the page.</summary>
+    public void Signature(string left, string right)
+    {
+        const float width = 190;
+        Need(70);
+        var y = _y + 50;
+        Draw(canvas =>
+        {
+            canvas.DrawLine(Side, y, Side + width, y, _line);
+            canvas.DrawLine(Width - Side - width, y, Width - Side, y, _line);
+        });
+        At(left, Side, y + 13, 8.5f, isBold: false, SKColors.DimGray, width);
+        At(right, Width - Side - width, y + 13, 8.5f, isBold: false, SKColors.DimGray, width);
+        _y = y + 20;
     }
 
     public void Heading(string text)

@@ -24,23 +24,25 @@ internal sealed class WiperHost
     private readonly Func<IReadOnlyList<DiskDevice>> _list;
     private readonly Func<DiskDevice, WipeOrder, IWipeDisk> _open;
     private readonly Func<string, HealthReport> _readHealth;
+    private readonly Func<string, HiddenArea>? _readHidden;
     private readonly ConcurrentDictionary<Guid, Job> _jobs = new();
     private readonly object _sending = new();
     private volatile bool _isOver;
 
-    private WiperHost(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth) =>
-        (_pipe, _list, _open, _readHealth) = (pipe, list, open, readHealth);
+    private WiperHost(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden) =>
+        (_pipe, _list, _open, _readHealth, _readHidden) = (pipe, list, open, readHealth, readHidden);
 
     public static int Run(string pipeName)
     {
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         pipe.Connect(30_000);
-        Serve(pipe, SystemDisks.List, (device, _) => SystemDisks.OpenForWiping(device), id => SystemDisks.ReadHealth(id, mayAskDirectly: true));
+        Serve(pipe, SystemDisks.List, (device, _) => SystemDisks.OpenForWiping(device), id => SystemDisks.ReadHealth(id, mayAskDirectly: true), SystemDisks.ReadHidden);
         return 0;
     }
 
     /// <summary>Works until the pipe closes.</summary>
-    internal static void Serve(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth) => new WiperHost(pipe, list, open, readHealth).Serve();
+    internal static void Serve(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden = null) =>
+        new WiperHost(pipe, list, open, readHealth, readHidden).Serve();
 
     private void Serve()
     {
@@ -105,12 +107,19 @@ internal sealed class WiperHost
         }
     }
 
+    /// <summary>The health with the hidden areas: not while a disk is written, only before.</summary>
+    private HealthReport ReadThoroughly(string id)
+    {
+        var health = _readHealth(id);
+        return _readHidden is null ? health : health with { Hidden = _readHidden(id) };
+    }
+
     /// <summary>Only of a disk the system lists.</summary>
     private HealthReport HealthOf(string id)
     {
         try
         {
-            return _list().Any(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase)) ? _readHealth(id) : new HealthReport();
+            return _list().Any(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase)) ? ReadThoroughly(id) : new HealthReport();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -254,7 +263,7 @@ internal sealed class WiperHost
                 }
 
                 _isHard = device.IsSolidState != true;
-                _health = _healthBefore = host._readHealth(order.DiskId);
+                _health = _healthBefore = host.ReadThoroughly(order.DiskId);
                 _cancel.Token.ThrowIfCancellationRequested();
                 using var claim = DiskClaim.Take(order.DiskId, Patience + Patience, _cancel.Token) ?? throw new WipeRefusedException(WipeProblem.Refused, "Another ThixShred is still writing to this disk.");
                 using var disk = host._open(device, order);
