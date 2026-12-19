@@ -63,7 +63,7 @@ Zum Ausprobieren ohne Risiko: `ThixShred.exe --demo` zeigt 40 simulierte Platten
 - **Nur was stimmt:** Der Titel „Löschzertifikat“ steht nur auf dem PDF einer Platte, die wirklich gelöscht und deren Prüfung bestanden ist. Sonst heißt es „Löschprotokoll“ und sagt, was fehlt. Wurde nur eine
   Stichprobe geprüft, steht das da.
 - **MatCloud:** Unter „Einstellungen › Verbindungen“ verbindest du ThixShred im Browser. Neue und ältere Zertifikate landen dann in deiner Ablage unter `Löschzertifikate/<Jahr>`. Ohne Netz warten sie und kommen
-  später nach. Der Server braucht MatCloud mit Vertrag 1.40.0.
+  später nach. Das geht mit [matcloud.info](https://matcloud.info) und mit jedem eigenen Server ab Vertrag 1.40.0.
 - **Demo:** Zertifikate aus `--demo` tragen quer über jeder Seite „DEMO“ und gehen nie in die MatCloud.
 
 ## Welches Verfahren?
