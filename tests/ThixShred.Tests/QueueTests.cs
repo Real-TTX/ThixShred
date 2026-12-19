@@ -122,9 +122,12 @@ public sealed class QueueTests : IDisposable
         Assert.All(before, entry => Assert.True(entry.Value.AsSpan().SequenceEqual(_data.Contents[entry.Key].Data)));
 
         DiskService.Protect([mine], false);
+        using var mayGoOn = new ManualResetEventSlim();
+        _data.Contents[mine.Id].Before = (_, _, _) => mayGoOn.Wait(TimeSpan.FromSeconds(30)); // else a fast computer is done before the next line
         await WipeService.AddAsync([mine], Zeros);
         Assert.Throws<BusinessException>(() => DiskService.Protect([mine], true));
         await Assert.ThrowsAsync<BusinessException>(() => WipeService.AddAsync([mine], Zeros)); // not twice
+        mayGoOn.Set();
         await TestData.Until(() => IsOver, "done");
     }
 
