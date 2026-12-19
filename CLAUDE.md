@@ -1,0 +1,105 @@
+# CLAUDE.md
+
+Guidance for working in this repository. Keep it in sync with the code: update it whenever architecture, interfaces or conventions change.
+
+## What ThixShred is
+
+**Erases hard disks and SSDs so that nobody gets at the data any more**, many at once (the case it was made for: forty disks at one computer), with a queue, the speed of every disk, verification, the SMART values and a
+certificate (PDF) for each. Windows and macOS.
+
+Stack: **.NET 10**, C#, **Avalonia 11.3** with **MatDesktop** (toolkit of MatDesign, a copy), SQLite. The app follows MatDesign's rules DESK, TRAY and SETUP. The scaffolding (setup, updates, autostart, tray, self
+test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code and comments English. Connected to MatCloud (app id `shred`, contract 1.40.0): certificates go into the person's Drive.
+
+## Safety – never break these
+
+- **Only `WiperHost` writes to a disk.** It is a process of its own ("--disk-wiper <pipe>") with administrator rights, started once (one UAC question) and gone with the app: when the pipe closes, it stops writing.
+- **It believes nothing.** Right before opening a disk it lists the disks itself and refuses one that the system needs or that is not the one that was meant (model, serial number, size). `OpenForWiping` then asks the
+  identity once more **through the very handle that writes** (Windows), because numbers like PhysicalDrive7 wander.
+- **The disk of the running system is never erased** (`DiskDevice.IsSystem`): Windows/macOS, the partition the computer starts from (it may be on another disk than Windows), page files, the person's folder, the program,
+  its data. When nobody can tell which disk that is, every built-in disk counts as it. Never loosen this.
+- **`DiskService.WhyNot` is the one place with the rules** (system, protected, write-protected, in the queue already, policy). The pages ask it, `WipeService` asks it again before and after the UAC question.
+- **A job belongs to the disk that was confirmed.** Unplugged, even for a moment, it becomes `Interrupted` and goes on only when the person says so – and only when the bytes it wrote are on the disk (`WipeEngine.GoOn`),
+  because docks exist that report one serial number for every disk. It never begins anew by itself.
+- **Nothing that went wrong is ever called erased.** What could not be written is `Unwritten`, what could not be read back or held something else is `Unverified`; with either the state is `Incomplete`. The certificate claims
+  Clear or Purge only for `Erased`, calls a sample a sample (`CertificateSheet.Proof`) and tells what overwriting cannot reach (`AddLimits`). Papers of the demo carry "DEMO" across every page and never go to MatCloud.
+- **Reading SMART never writes.** `SmartReader` may send only SMART READ DATA / READ THRESHOLDS, LOG SENSE and READ DEFECT DATA (`SmartTests.Only_reading_commands_are_ever_sent`).
+- **One writer per disk over all processes** (`DiskClaim`): a helper that is still finishing its last block and a new one must not meet on one disk.
+- **Tests and agents never erase a real disk and never run diskpart on a computer of ours.** `DiskService.ListForTests` and `ElevatedHelper.ServeForTests` give every test disks in memory; between tests no disk is there and
+  no helper starts (`TestSandbox`). The one exception, `VirtualDiskTests`, needs `THIXSHRED_VIRTUAL_DISK`, refuses everything that is not virtual or larger than 2 GB, and runs in `wipe-check.yml` (or with
+  `scripts/wipe-check-macos.sh` and its own disk image on the Mac mini).
+- nwipe, DBAN, hdparm and nvme-cli are GPL: take knowledge, never code.
+
+## Build / run / test
+
+- `dotnet build ThixShred.slnx` – expected: 0 warnings, 0 errors.
+- `dotnet test tests/ThixShred.Tests` (about a minute; groups may run side by side with `--no-build --filter`): `EngineTests` (every method byte by byte, the sample, defects, disks that lie, hang or leave, going on, the disk
+  that erases itself), `QueueTests` (the real helper behind the real pipe: forty at once, the limit, refusals, unplugging, restarts), `SystemDiskTests` (which disk the system needs), `SmartTests` (SATA, docks, SAS, NVMe, nonsense; asking with
+  rights), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
+  simulated disks at real speeds), `LanguageTests` (English without a German word), `PlatformTests`, `UpdateChannelTests`. `THIXSHRED_SCREENSHOTS=<folder>` keeps the screenshots.
+- **After a change in `Wiping/` or `Infrastructure/Disks`: run `.github/workflows/wipe-check.yml`** (by hand, or push to the branch `wipe-check`): virtual disks with mounted volumes and an open file; afterwards the raw file
+  is searched without ThixShred.
+- `ThixShred.exe --demo`: forty simulated disks, a queue and log of its own (temp folder). Real disks are not even listed.
+- Snapshots: `dotnet run --project src/ThixShred -- --snapshot docs/images [--language en]` (SampleData, pinned clock). A new page: add it to `Snapshot.cs` and look at it.
+- `ThixShred.exe --self-test <report>` checks the published, trimmed program; CI runs it.
+- `THIXSHRED_DATA_DIR=<folder>` runs an instance of its own. Icons: `node tools/render-icon.mjs` (needs ../Matthix.Apps).
+- MatDesktop (`src/ThixShred/MatDesktop`) is a COPY from MatDesign: never edit it here (`UiTests.The_copy_of_MatDesktop_is_unchanged`).
+
+## Map
+
+```
+src/ThixShred.Core      (no UI)
+  Models/               Disks (DiskDevice, HealthReport), WipeMethods (WipeMethodId + the passes of every method), WipeJob (a disk to erase = an entry of the log; WipeState, WipeProblem, PassRecord, WipeLive), AppSettings, Smart (SmartId = stored numbers, SmartValue)
+  Wiping/               WipeEngine (one disk: passes, verification, defects, pausing, going on), PassPattern + RandomStream (AES-CTR with the instructions of the processor), SampleMap (the places NIST wants read),
+                        RangeList, DiskZones (a hard disk gets slower), WiperHost (the helper: one thread per disk), WiperClient, WiperProtocol (length + JSON), ElevatedHelper (UAC / osascript), WipeOrder (messages),
+                        MemoryDisk (tests, self test), SimulatedDisk (demo)
+  Infrastructure/Disks/ WindowsDisks, MacDisks (list and OpenForWiping), DeviceWipeDisk, SmartReader (what the answers mean) + WindowsHealth (how to ask), SystemDisks
+  Infrastructure/       ShredStore (SQLite shred.db: WipeJob), TokenStore + MacKeychain (device token of MatCloud), …
+  MatCloud/             the contract, a COPY (`node tools/contract-copy.js <ThixShred>/src/ThixShred.Core` in MatCloud): never edit it here
+  Business/             static classes: DiskService (watcher, protection, WhyNot), SmartService (health of every connected disk), WipeService (the queue, the log, estimates), CloudService (MatCloud), SettingsService, AccessPolicy, SampleData (pictures and demo), setup/update/autostart
+src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage (method + confirmation), QueuePage (tiles or list), LogPage ("Zertifikate"), SettingsPage, AboutPage; Controls/QueueRow (the live cells and tiles), SpeedCurve;
+                        Reports/CertificateSheet + PaperPages (PDF with Skia), CertificateKeeper (saves them by itself); Texts, SmartTexts = the words of every model value
+```
+
+## How it works
+
+- **Writing:** blocks of 4 MiB without the cache of Windows but **with the cache of the disk** (write-through would cost a turn of the platter per block); the cache is emptied after every pass. Random data for the next block
+  is made while the current one is written.
+- **Random data** is AES-128 in counter mode keyed by seed and pass, so the verification can make it again at any place. The .NET class manages 1 GB/s per core, the intrinsics 14: forty disks need 10.
+  `FillPortable` is the reference; the tests compare both on x64 and ARM.
+- **A defect** is narrowed down 4 MiB → 64 KiB → 4 KiB. A failure is only a defect while the disk is listed and answers somewhere; else what looked like defects since the last success is taken back and the job is
+  `Interrupted`. Too many defects (1000 places, 64 MiB, an hour) end it.
+- **Windows:** volumes are locked and dismounted (the handles stay open), then the partitions are deleted: without them Windows mounts nothing again. **macOS:** `diskutil unmountDisk force`, then `/dev/rdiskN`.
+- **NVMe Sanitize:** `IOCTL_STORAGE_REINITIALIZE_MEDIA` (0x002D9640, builds from 20348): crypto erase, else block erase. It returns no proof, so 2000 blocks are read before and after; one that is still the same means
+  `NotErased`. ATA Secure Erase and Sanitize are only let through in WinPE, so SATA SSDs are overwritten.
+- **The queue** lives in the app, the helper only does what it is told. Positions are saved every 20 s; going on begins 256 MiB earlier (the cache of the disk).
+- **Live numbers** come every 400 ms for all disks in one message. `QueueRow` objects stay the same and only change the words of their cells; never rebuild the list for progress.
+- **SMART** is read when a disk is connected and every 5 minutes, without rights: NVMe health log, else the failure prediction of Windows with its table. Docks and SAS disks often answer only with rights: "Platte direkt
+  fragen" asks through the helper (ATA and SCSI pass-through, SAT 16/12). macOS only tells healthy or not. A table counts only when its checksum is right.
+- **Certificates:** `CertificateKeeper` listens to `WipeService` and writes one PDF per disk and a list per queue (".part", then moved; an existing name gets " (2)"). Whatever goes wrong is shown, never
+  swallowed. The number `TS-yyyyMMdd-XXXXXXXX` comes from the job and never changes.
+- **MatCloud:** `CloudService` uploads every certificate without `CloudFileId` into "Löschzertifikate/<year>" of the Drive (guest app). The folder is known by its number, so it may be renamed; a trashed one is made anew.
+  507 = no room, 401 = signed out; both keep the certificates waiting. A public page to check a certificate (QR code) would be a service of MatCloud for all apps, not code here.
+- **No waiting on the thread of the window:** everything in `Business/` that the window may wait for uses `ConfigureAwait(false)`.
+- **The rest of the time** counts with `DiskZones`: at its end a hard disk manages half the speed of its beginning.
+
+## Conventions
+
+- Microsoft C# conventions, file-scoped namespaces, `_camelCase` fields, readable names, early returns.
+- **Business layer = static classes**; the UI never touches the store, a disk or a file. Errors are `BusinessException(message, field)`.
+- **Texts:** every text a person reads is a pair, German first: `T("Speichern", "Save")`, `F("{0} Platten", "{0} disks", n)`, `{mat:T …}` in AXAML. `Wiping/` has no texts of its own (its messages are for the log).
+- **UI rules:** toolbar above lists, actions below left-aligned from positive to negative, delete with a gap; colours only from MatDesktop (`Mat.*`) and the accent `#B0401A`. A state is never shown by its colour alone.
+- The numbers of `WipeMethodId`, `WipeState`, `WipeProblem` and `SmartId` are stored: never change or reuse one.
+- Relational rules (SQLite): PascalCase, key `Id`, CreateDate/CreateUserId/UpdateDate/UpdateUserId/UpdateState.
+
+## Versioning, branches, CI
+
+- `main` = release, `dev` = nightly; `Directory.Build.props` holds major/minor. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no "generated with" lines.**
+- `.github/workflows/desktop.yml`: Windows (test, publish, self test), macOS on the Mac mini (pull requests on GitHub's), publish (update manifest, rolling releases). The update check of an installed app reads the
+  releases anonymously: it only works while the repository is public.
+
+## Verified, and not
+
+Verified on 19.12.2026: the whole way on macOS with an attached disk image on the Mac mini (a FAT32 volume with 60,000 markers; afterwards every byte of the raw file is zero), and the
+SMART values of one NVMe SSD on Windows without administrator rights. Not verified yet: the Windows way on a
+virtual disk (`wipe-check.yml` is written, but has not run), real disks of any kind, docks and controllers, the UAC start of the helper, the password dialog of macOS, NVMe Sanitize on a real SSD, the resting of hot disks with
+real temperatures, SMART through ATA and SCSI pass-through (docks, SAS) on real hardware, the upload to a real MatCloud (contract 1.40.0 and MatDrive.Module 1.10.0 are prepared on branches `feature/shred`, not live).

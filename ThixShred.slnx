@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ThixShred.Core/ThixShred.Core.csproj" />
+    <Project Path="src/ThixShred/ThixShred.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ThixShred.Tests/ThixShred.Tests.csproj" />
+  </Folder>
+</Solution>

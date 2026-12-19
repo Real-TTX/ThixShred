@@ -1,0 +1,80 @@
+name: wipe-check
+
+# Erasing for real: the helper of ThixShred works on virtual disks of throw-away computers of GitHub – with mounted volumes and a file that a program holds open –, then the raw file of the disk is
+# searched without ThixShred. Run it after a change of Wiping/ or Infrastructure/Disks: by hand, or by pushing to the branch wipe-check. The Windows part never runs on a computer of ours.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wipe-check]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build tests/ThixShred.Tests -v q
+      - name: Two mounted volumes, one of them in use
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Diskpart([string[]]$Lines) {
+            $Lines | Set-Content -Encoding ascii "$env:RUNNER_TEMP\dp.txt"
+            diskpart /s "$env:RUNNER_TEMP\dp.txt" | Write-Host
+            if ($LASTEXITCODE -ne 0) { throw "diskpart: $LASTEXITCODE" }
+          }
+          # how often the marker stands in the raw file of the disk (a fixed VHD: the disk, then a footer of 512 bytes), and whether anything but zeros does
+          function Measure-Disk([string]$Path) {
+            $bytes = [IO.File]::ReadAllBytes($Path)
+            $text = [Text.Encoding]::Latin1.GetString($bytes)
+            $count = 0; $at = -1
+            while (($at = $text.IndexOf('GEHEIM-4711', $at + 1, [StringComparison]::Ordinal)) -ge 0) { $count++ }
+            $left = [Array]::FindIndex($bytes, 0, $bytes.Length - 512, [Predicate[byte]] { param($b) $b -ne 0 })
+            Write-Host "marker: $count times, first byte that is not zero: $left"
+            return @{ Markers = $count; Left = $left }
+          }
+          $file = "$env:RUNNER_TEMP\disk.vhd"
+          Invoke-Diskpart "create vdisk file=$file maximum=96 type=fixed", 'attach vdisk', 'convert gpt', 'create partition primary size=40', 'format fs=ntfs label=eins quick', 'assign letter=R', 'create partition primary', 'format fs=fat32 label=zwei quick', 'assign letter=S'
+          $number = (Get-Partition -DriveLetter R).DiskNumber
+          $text = 'GEHEIM-4711 ' * 80000
+          [IO.File]::WriteAllText('R:\geheim.txt', $text); [IO.File]::WriteAllText('S:\geheim.txt', $text)
+          Write-VolumeCache R; Write-VolumeCache S
+          $copy = "$env:RUNNER_TEMP\before.vhd"; $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite'); $out = [IO.File]::Create($copy); $stream.CopyTo($out); $out.Dispose(); $stream.Dispose()
+          if ((Measure-Disk $copy).Markers -lt 100000) { throw 'The marker is not on the disk: this check would prove nothing.' }
+
+          # a program that holds a file open and keeps writing, as an indexer or a virus scanner would
+          $holder = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', '$f = [IO.File]::Open("R:\offen.txt", "Create", "Write", "None"); while ($true) { try { $f.WriteByte(65); $f.Flush($true) } catch { }; Start-Sleep -Milliseconds 50 }'
+          Start-Sleep 3
+          $env:THIXSHRED_VIRTUAL_DISK = "\\.\PhysicalDrive$number"
+          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests" --logger "console;verbosity=detailed" | Where-Object { $_ -match 'disk:|result:|Passed|Failed|Error|Expected|Actual|Not so|\.cs:' } | Write-Host
+          $code = $LASTEXITCODE
+          Stop-Process $holder
+          if ($code -ne 0) { throw 'The disk was not erased.' }
+          $left = @(Get-Partition -DiskNumber $number -ErrorAction SilentlyContinue)
+          if ($left.Count -ne 0) { throw "Windows still sees $($left.Count) partitions." }
+          Invoke-Diskpart "select vdisk file=$file", 'detach vdisk'
+          $after = Measure-Disk $file
+          if ($after.Markers -ne 0 -or $after.Left -ne -1) { throw 'Something is left on the disk.' }
+          Write-Host 'Nothing is left.'
+
+  # The script attaches a disk image of its own and names no other disk, so it may run on the Mac mini.
+  macos:
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build tests/ThixShred.Tests -v q
+      - name: A mounted volume
+        run: |
+          chmod +x scripts/wipe-check-macos.sh
+          scripts/wipe-check-macos.sh "$RUNNER_TEMP"

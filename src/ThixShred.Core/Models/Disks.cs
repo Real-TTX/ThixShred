@@ -1,0 +1,123 @@
+namespace ThixShred.Core.Models;
+
+/// <summary>How a disk is connected (Windows: STORAGE_BUS_TYPE, macOS: the BusProtocol of diskutil).</summary>
+public enum DiskBus
+{
+    Unknown = 0,
+    Usb = 1,
+    SdCard = 2,
+    Sata = 3,
+    Nvme = 4,
+    Thunderbolt = 5,
+    FireWire = 6,
+    Virtual = 7,
+    Other = 8,
+    Sas = 9,
+
+    /// <summary>A volume of a RAID controller, not a single disk.</summary>
+    Raid = 10,
+}
+
+/// <summary>A mounted volume of a disk: its drive letter or mount point, its name and file system.</summary>
+public sealed record DiskVolume(string MountPoint, string Label, string FileSystem, long Size);
+
+/// <summary>
+/// A disk that is connected right now, as the system describes it (no rights needed). <see cref="Id"/> is the device of the system
+/// (<c>\\.\PhysicalDrive3</c>, <c>/dev/disk4</c>). It changes from one day to the next, so whoever writes compares <see cref="Key"/>, too.
+/// </summary>
+public sealed record DiskDevice
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The number of the system (PhysicalDrive3 → 3, disk4 → 4).</summary>
+    public int Number { get; init; } = -1;
+
+    /// <summary>Vendor and model ("WDC WD40EFRX-68N32N0").</summary>
+    public string Model { get; init; } = "";
+
+    /// <summary>The serial number as it is printed on the disk; empty when the system does not know it (some USB docks).</summary>
+    public string Serial { get; init; } = "";
+
+    public long Size { get; init; }
+
+    public int SectorSize { get; init; } = 512;
+
+    public DiskBus Bus { get; init; }
+
+    public bool IsRemovable { get; init; }
+
+    /// <summary>The disk has no moving parts; null when it does not tell.</summary>
+    public bool? IsSolidState { get; init; }
+
+    /// <summary>The disk refuses to be written (the switch of an SD card, a read-only disk).</summary>
+    public bool IsReadOnly { get; init; }
+
+    /// <summary>The running system needs it: Windows or macOS, its boot partition, a page file, the person's folder, this program or its data.</summary>
+    public bool IsSystem { get; init; }
+
+    public IReadOnlyList<DiskVolume> Volumes { get; init; } = [];
+
+    /// <summary>"E:, F:" or "/Volumes/BOOT".</summary>
+    public string MountPoints => string.Join(", ", Volumes.Where(volume => volume.MountPoint.Length > 0).Select(volume => volume.MountPoint));
+
+    /// <summary>What tells this disk from another one, whatever its number is today.</summary>
+    public string Key => $"{Model}|{Serial}|{Size}";
+
+    /// <summary>The same disk as <paramref name="other"/>, as far as the system tells.</summary>
+    public bool IsSameAs(DiskDevice other) => Key == other.Key;
+}
+
+/// <summary>What SMART says of a disk, as a verdict.</summary>
+public enum DiskHealth
+{
+    /// <summary>The disk (or its USB dock) does not tell.</summary>
+    Unknown = 0,
+    Good = 1,
+
+    /// <summary>First signs: a few sectors moved or waiting.</summary>
+    Watch = 2,
+
+    /// <summary>Many unreadable sectors, or the disk itself expects to fail.</summary>
+    Bad = 3,
+}
+
+/// <summary>The SMART values that matter here; null: the disk does not tell the value.</summary>
+public sealed record HealthReport
+{
+    public DiskHealth Verdict { get; init; }
+
+    public SmartSource Source { get; init; }
+
+    /// <summary>Everything the disk tells, in its own order; the properties below are picked from it.</summary>
+    public IReadOnlyList<SmartValue> Values { get; init; } = [];
+
+    public long? PowerOnHours { get; init; }
+
+    public int? Temperature { get; init; }
+
+    /// <summary>Sectors the disk replaced by spare ones. What was in them can no longer be overwritten.</summary>
+    public long? ReallocatedSectors { get; init; }
+
+    /// <summary>Sectors that could not be read and wait for a decision.</summary>
+    public long? PendingSectors { get; init; }
+
+    public long? UncorrectableSectors { get; init; }
+
+    /// <summary>The used part of an SSD's life in percent.</summary>
+    public int? WearPercent { get; init; }
+
+    /// <summary>The disk itself predicts its failure.</summary>
+    public bool PredictsFailure { get; init; }
+
+    /// <summary>The verdict from the values: what the disk predicts, then the counted sectors.</summary>
+    public HealthReport Judge()
+    {
+        var waiting = (PendingSectors ?? 0) + (UncorrectableSectors ?? 0);
+        var moved = ReallocatedSectors ?? 0;
+        var isSilent = PendingSectors is null && UncorrectableSectors is null && ReallocatedSectors is null && WearPercent is null && PowerOnHours is null;
+        var verdict = PredictsFailure || waiting >= 50 || moved >= 500 ? DiskHealth.Bad
+            : waiting > 0 || moved > 0 || WearPercent >= 90 ? DiskHealth.Watch
+            : isSilent ? DiskHealth.Unknown : DiskHealth.Good;
+        return this with { Verdict = verdict };
+    }
+}

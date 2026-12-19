@@ -1,0 +1,217 @@
+using ThixShred.Core.Business;
+using ThixShred.Core.Models;
+
+namespace ThixShred;
+
+/// <summary>The words of the model values, German and English (one place, so every page and the certificate say the same).</summary>
+internal static class Texts
+{
+    public static string Count(long count, string one, string many) => $"{Ui.FormatCount(count)} {(count == 1 ? one : many)}";
+
+    public static string Disks(int count) => Count(count, T("Platte", "disk"), T("Platten", "disks"));
+
+    /// <summary>The size as it is printed on the disk: decimal units, without a useless ",0" ("4 TB", "1,5 TB", "500 GB").</summary>
+    public static string DiskSize(long bytes)
+    {
+        (double Factor, string Unit)[] units = [(1e15, "PB"), (1e12, "TB"), (1e9, "GB"), (1e6, "MB"), (1e3, "KB")];
+        foreach (var (factor, unit) in units)
+        {
+            if (bytes >= factor * 0.95)
+            {
+                var value = bytes / factor;
+                return $"{value.ToString(value >= 100 ? "0" : "0.#", Culture)} {unit}";
+            }
+        }
+
+        return $"{bytes} B";
+    }
+
+    /// <summary>"182 MB/s", "5,32 GB/s" – decimal, as disks are sold.</summary>
+    public static string Speed(double bytesPerSecond) => bytesPerSecond switch
+    {
+        <= 0 => "–",
+        >= 1e9 => $"{(bytesPerSecond / 1e9).ToString("0.00", Culture)} GB/s",
+        >= 1e7 => $"{(bytesPerSecond / 1e6).ToString("0", Culture)} MB/s",
+        _ => $"{(bytesPerSecond / 1e6).ToString("0.0", Culture)} MB/s",
+    };
+
+    /// <summary>"2 Tage 4 Std.", "6 Std. 20 Min.", "12 Min.", "unter 1 Min.".</summary>
+    public static string Duration(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return time.TotalDays >= 2 ? F("{0} Tage {1} Std.", "{0} days {1} h", (int)time.TotalDays, time.Hours)
+            : time.TotalHours >= 1 ? F("{0} Std. {1} Min.", "{0} h {1} min", (int)time.TotalHours, time.Minutes)
+            : time.TotalMinutes >= 1 ? F("{0} Min.", "{0} min", (int)time.TotalMinutes) : T("unter 1 Min.", "under 1 min");
+    }
+
+    public static string Percent(double fraction) => Math.Min(fraction, 0.999).ToString(fraction < 0.1 ? "P1" : "P0", Culture);
+
+    public static string Bus(DiskBus bus) => bus switch
+    {
+        DiskBus.Usb => "USB",
+        DiskBus.SdCard => T("SD-Karte", "SD card"),
+        DiskBus.Sata => "SATA",
+        DiskBus.Nvme => "NVMe",
+        DiskBus.Thunderbolt => "Thunderbolt",
+        DiskBus.FireWire => "FireWire",
+        DiskBus.Virtual => T("Virtuell", "Virtual"),
+        DiskBus.Sas => "SAS",
+        DiskBus.Raid => T("RAID-Controller", "RAID controller"),
+        _ => T("Intern", "Internal"),
+    };
+
+    /// <summary>"HDD, SATA", "SSD, NVMe", "USB".</summary>
+    public static string Kind(DiskBus bus, bool? isSolidState) => isSolidState switch { true => "SSD, ", false => "HDD, ", _ => "" } + Bus(bus);
+
+    public static string Health(DiskHealth health) => health switch
+    {
+        DiskHealth.Good => T("Gut", "Good"),
+        DiskHealth.Watch => T("Auffällig", "Watch"),
+        DiskHealth.Bad => T("Schlecht", "Bad"),
+        _ => T("Unbekannt", "Unknown"),
+    };
+
+    /// <summary>The icon and the colour of a verdict (never the colour alone).</summary>
+    public static (string Icon, string Colour) HealthLook(DiskHealth health) => health switch
+    {
+        DiskHealth.Good => ("check-circle", "Mat.SuccessText"),
+        DiskHealth.Watch => ("alert", "Mat.WarningText"),
+        DiskHealth.Bad => ("x-circle", "Mat.DangerText"),
+        _ => ("help-circle", "Mat.TextMuted"),
+    };
+
+    /// <summary>"E: Fotos, F:"; a dash when no volume is mounted.</summary>
+    public static string OnDisk(DiskDevice device)
+    {
+        var volumes = device.Volumes.Where(volume => volume.MountPoint.Length > 0 || volume.Label.Length > 0).Select(volume => $"{volume.MountPoint} {volume.Label}".Trim()).ToList();
+        return volumes.Count > 0 ? string.Join(", ", volumes) : device.Volumes.Count > 0 ? T("Partitionen", "Partitions") : "–";
+    }
+
+    public static string Name(string model) => model.Length > 0 ? model : T("Platte ohne Namen", "Disk without a name");
+
+    // ---- Methods ------------------------------------------------------------------------------------------------------------------------
+
+    public static string Method(WipeMethodId method) => method switch
+    {
+        WipeMethodId.Zeros => T("Nullen (NIST 800-88 Clear)", "Zeros (NIST 800-88 Clear)"),
+        WipeMethodId.Random => T("Zufallsdaten", "Random data"),
+        WipeMethodId.Is5Enhanced => "HMG IS5 Enhanced",
+        WipeMethodId.Dod => "DoD 5220.22-M",
+        WipeMethodId.DodEce => "DoD 5220.22-M ECE",
+        WipeMethodId.Vsitr => "BSI VSITR",
+        WipeMethodId.Schneier => "Schneier",
+        WipeMethodId.Gutmann => "Gutmann",
+        WipeMethodId.Firmware => T("Selbstlöschung (NVMe Sanitize)", "Self-erase (NVMe Sanitize)"),
+        _ => "",
+    };
+
+    /// <summary>What is written, and when it makes sense.</summary>
+    public static string MethodHint(WipeMethodId method) => method switch
+    {
+        WipeMethodId.Zeros => T("Überschreibt alles einmal mit Nullen. Für Festplatten genügt das nach heutigem Stand, sagt NIST SP 800-88.", "Overwrites everything once with zeros. For hard disks this is enough today, says NIST SP 800-88."),
+        WipeMethodId.Random => T("Überschreibt alles einmal mit Zufallsdaten. Gut für Platten, die danach verschlüsselt werden.", "Overwrites everything once with random data. Good for disks that will be encrypted afterwards."),
+        WipeMethodId.Is5Enhanced => T("Nullen, Einsen, Zufall. Britischer Regierungsstandard.", "Zeros, ones, random. British government standard."),
+        WipeMethodId.Dod => T("Nullen, Einsen, Zufall. Wird oft verlangt; das US-Verteidigungsministerium schreibt es seit 2006 nicht mehr vor.", "Zeros, ones, random. Often asked for; the US Department of Defense has not required it since 2006."),
+        WipeMethodId.DodEce => T("Nullen, Einsen, Zufall, ein festes Zeichen, dann noch einmal Nullen, Einsen, Zufall.", "Zeros, ones, random, one fixed character, then zeros, ones, random once more."),
+        WipeMethodId.Vsitr => T("Dreimal Nullen und Einsen im Wechsel, zum Schluss 0xAA. Alte Richtlinie des BSI von 1999.", "Zeros and ones in turn three times, 0xAA at the end. Old directive of the German BSI from 1999."),
+        WipeMethodId.Schneier => T("Einsen, Nullen, fünfmal Zufall.", "Ones, zeros, five times random."),
+        WipeMethodId.Gutmann => T("35 Muster für Festplatten der 1990er. Bei heutigen Platten bringt das nichts mehr und dauert Tage bis Wochen.", "35 patterns for the hard disks of the 1990s. On today's disks it gains nothing and takes days to weeks."),
+        WipeMethodId.Firmware => T("Die SSD löscht sich selbst, auch die Reservebereiche, die Überschreiben nie erreicht (NIST 800-88 Purge). Dauert meist unter einer Minute.",
+            "The SSD erases itself, including the spare areas that overwriting never reaches (NIST 800-88 Purge). Usually takes less than a minute."),
+        _ => "",
+    };
+
+    public static string Passes(WipeMethodId method) => method == WipeMethodId.Firmware ? T("Ein Befehl", "One command") : Count(WipeMethods.PassCount(method), T("Durchgang", "pass"), T("Durchgänge", "passes"));
+
+    public static string Verify(Verification verification) => verification switch
+    {
+        Verification.Sample => T("Stichprobe (10 %)", "Sample (10%)"),
+        Verification.Full => T("Alles zurücklesen", "Read everything back"),
+        _ => T("Nicht prüfen", "Do not verify"),
+    };
+
+    public static string VerifyHint(Verification verification) => verification switch
+    {
+        Verification.Sample => T("Liest 2000 zufällige Stellen über die ganze Platte, dazu Anfang und Ende. So beschreibt es NIST 800-88.", "Reads 2000 random places all over the disk, plus its beginning and end. This is how NIST 800-88 describes it."),
+        Verification.Full => T("Liest jeden Sektor und vergleicht ihn. Dauert so lange wie ein weiterer Durchgang.", "Reads every sector and compares it. Takes as long as one more pass."),
+        _ => T("Ohne Prüfung gibt es keinen Beleg, dass die Platte alles angenommen hat.", "Without verification nothing proves that the disk took everything."),
+    };
+
+    // ---- Jobs ---------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>What the disk is doing: "Durchgang 2 von 3: Einsen", "Prüfen".</summary>
+    public static string Step(WipeJob job) => job.Phase switch
+    {
+        WipePhase.Firmware => T("Löscht sich selbst", "Erasing itself"),
+        WipePhase.Verify => T("Wird geprüft", "Verifying"),
+        _ => job.PassCount == 1 ? T("Wird überschrieben", "Overwriting") : F("Durchgang {0} von {1}", "Pass {0} of {1}", Math.Min(job.Pass + 1, job.PassCount), job.PassCount),
+    };
+
+    public static string State(WipeState state) => state switch
+    {
+        WipeState.Waiting => T("Wartet", "Waiting"),
+        WipeState.Running => T("Läuft", "Running"),
+        WipeState.Paused => T("Angehalten", "Paused"),
+        WipeState.Interrupted => T("Unterbrochen", "Interrupted"),
+        WipeState.Erased => T("Gelöscht", "Erased"),
+        WipeState.Incomplete => T("Unvollständig", "Incomplete"),
+        WipeState.Failed => T("Fehlgeschlagen", "Failed"),
+        _ => T("Abgebrochen", "Canceled"),
+    };
+
+    /// <summary>The icon and the colour that go with a state (never the colour alone).</summary>
+    public static (string Icon, string Colour) StateLook(WipeState state) => state switch
+    {
+        WipeState.Erased => ("check-circle", "Mat.SuccessText"),
+        WipeState.Incomplete or WipeState.Failed => ("x-circle", "Mat.DangerText"),
+        WipeState.Interrupted => ("alert", "Mat.WarningText"),
+        WipeState.Paused => ("pause", "Mat.WarningText"),
+        WipeState.Running => ("activity", "Mat.AccentText"),
+        WipeState.Waiting => ("clock", "Mat.TextMuted"),
+        _ => ("x", "Mat.TextMuted"),
+    };
+
+    public static string Problem(WipeJob job) => job.Problem switch
+    {
+        WipeProblem.DiskGone => T("Die Platte wurde getrennt. Stecke sie wieder an und setze fort.", "The disk was disconnected. Connect it again and continue."),
+        WipeProblem.OtherDisk => T("Das ist eine andere Platte als die, die du ausgewählt hast. Auf ihr wurde nichts verändert.", "This is another disk than the one you chose. Nothing was changed on it."),
+        WipeProblem.WriteProtected => T("Die Platte lässt sich nicht beschreiben. Sie ist schreibgeschützt, oder ein Programm hält sie fest.", "The disk cannot be written. It is write-protected, or a program holds on to it."),
+        WipeProblem.TooManyDefects => T("Zu viele Stellen lassen sich nicht beschreiben. Zerstöre die Platte mechanisch.", "Too many places cannot be written. Destroy the disk physically."),
+        WipeProblem.NotSupported => T("Die Platte kann sich nicht selbst löschen. Wähle ein Verfahren, das überschreibt.", "The disk cannot erase itself. Choose a method that overwrites."),
+        WipeProblem.NotErased => T("Die Platte meldet Erfolg, aber alte Daten sind noch da. Überschreibe sie oder zerstöre sie.", "The disk reports success, but old data is still there. Overwrite it or destroy it."),
+        WipeProblem.Ended => T("ThixShred wurde beendet, bevor die Platte fertig war.", "ThixShred ended before the disk was finished."),
+        WipeProblem.Refused => T("Das laufende System braucht diese Platte, oder sie wird schon gelöscht.", "The running system needs this disk, or it is being erased already."),
+        WipeProblem.Other => F("Die Platte meldet einen Fehler: {0}", "The disk reports an error: {0}", job.Detail),
+        _ => "",
+    };
+
+    /// <summary>The line under the state of a job that ended or stopped; what it means for the data.</summary>
+    public static string Outcome(WipeJob job) => job.State switch
+    {
+        WipeState.Erased when job.Method == WipeMethodId.Firmware => job.Compared > 0
+            ? T("Die Platte hat sich selbst gelöscht. An allen geprüften Stellen sind die alten Daten weg.", "The disk erased itself. The old data is gone at every place that was checked.")
+            : T("Die Platte meldet, dass sie sich gelöscht hat. Vorher war nichts darauf, womit es sich prüfen ließe.", "The disk reports that it erased itself. There was nothing on it before to check it with."),
+        WipeState.Erased => job.Compared > 0 ? F("Überschrieben und geprüft ({0}).", "Overwritten and verified ({0}).", DiskSize(job.Compared)) : T("Überschrieben, nicht geprüft.", "Overwritten, not verified."),
+        WipeState.Incomplete => Defects(job),
+        WipeState.Cancelled when job.Started is not null => T("Die Platte ist nur teilweise überschrieben. Sie gilt nicht als gelöscht.", "The disk is only partly overwritten. It does not count as erased."),
+        WipeState.Cancelled => T("Auf der Platte wurde nichts verändert.", "Nothing was changed on the disk."),
+        _ => Problem(job),
+    };
+
+    private static string Defects(WipeJob job)
+    {
+        var parts = new List<string>();
+        if (job.Unwritten.Count > 0)
+        {
+            parts.Add(F("{0} ließen sich nicht überschreiben.", "{0} could not be overwritten.", Ui.FormatSize(job.UnwrittenBytes)));
+        }
+
+        if (job.Unverified.Count > 0)
+        {
+            parts.Add(F("{0} ließen sich nicht bestätigen.", "{0} could not be confirmed.", Ui.FormatSize(job.UnverifiedBytes)));
+        }
+
+        parts.Add(T("Dort können alte Daten stehen: Zerstöre die Platte mechanisch.", "Old data may be there: destroy the disk physically."));
+        return string.Join(" ", parts);
+    }
+}

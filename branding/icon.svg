@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- ThixShred: a hard disk that goes through a shredder. Icon system of Matthix.Apps, main colour #B0401A. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1"><stop offset="0" stop-color="#DC6E5A"/><stop offset="1" stop-color="#9A2F04"/></linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFEBE5"/></linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#3D0D00" flood-opacity="0.4"/></filter>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+  <rect x="58" y="156" width="20" height="48" rx="6" fill="#FFFFFF" fill-opacity="0.4"/>
+  <rect x="86" y="156" width="20" height="60" rx="6" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="114" y="156" width="20" height="42" rx="6" fill="#FFFFFF" fill-opacity="0.4"/>
+  <rect x="142" y="156" width="20" height="58" rx="6" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="170" y="156" width="20" height="46" rx="6" fill="#FFFFFF" fill-opacity="0.4"/>
+  <path d="M58 150V70Q58 44 84 44H164Q190 44 190 70V150Z" transform="translate(4 0)" fill="url(#paper)" filter="url(#lift)"/>
+  <circle cx="128" cy="100" r="30" fill="none" stroke="#852A08" stroke-width="11"/>
+  <circle cx="128" cy="100" r="8" fill="#852A08"/>
+  <rect x="44" y="144" width="168" height="18" rx="9" fill="#852A08"/>
+</svg>

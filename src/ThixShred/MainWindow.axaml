@@ -1,0 +1,40 @@
+<mat:MatWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:mat="using:MatDesktop"
+               x:Class="ThixShred.MainWindow"
+               Title="ThixShred" Width="1180" Height="820" MinWidth="860" MinHeight="560"
+               WindowStartupLocation="CenterScreen">
+  <!--
+    The one window of ThixShred in MatDesktop's chrome: the title bar (DESK-03: logo and word mark, in the middle the disks that are being erased with
+    their speed and progress – or the disks connected; a click goes there –, the caption buttons on Windows, the traffic lights on macOS), the menu (DESK-04:
+    Platten, Warteschlange, Zertifikate, Settings below a line, at its foot the version = About and the fold to a rail), the bar of the demo and the page.
+  -->
+  <Grid RowDefinitions="Auto,*">
+    <mat:MatTitleBar x:Name="TitleBar" AppName="ThixShred">
+      <mat:MatTitleBar.WordMark>
+        <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Mat.FontSizeXl}" FontWeight="SemiBold">
+          <Run Text="Thix" /><Run Text="Shred" Foreground="{DynamicResource Mat.AccentText}" />
+        </TextBlock>
+      </mat:MatTitleBar.WordMark>
+      <mat:MatTitleBar.Center>
+        <Button x:Name="StatusButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center" AutomationProperties.Name="{mat:T Platten, Disks}">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <mat:MatIcon x:Name="StatusIcon" Icon="hard-drive" Size="16" VerticalAlignment="Center" />
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="420" TextTrimming="CharacterEllipsis" />
+            <ProgressBar x:Name="StatusProgress" Theme="{StaticResource MatProgress}" Width="120" Height="6" Maximum="1" VerticalAlignment="Center" IsVisible="False" />
+          </StackPanel>
+        </Button>
+      </mat:MatTitleBar.Center>
+    </mat:MatTitleBar>
+
+    <Grid Grid.Row="1" x:Name="BodyGrid" ColumnDefinitions="Auto,*">
+      <mat:MatNav x:Name="Sidebar" AppName="ThixShred" />
+      <DockPanel Grid.Column="1">
+        <Border x:Name="DemoBar" DockPanel.Dock="Top" IsVisible="False" Background="{DynamicResource Mat.InfoBg}" Padding="28,8">
+          <TextBlock Text="{mat:T 'Demo: Alle Platten sind simuliert. Es wird nichts gelöscht.', 'Demo: all disks are simulated. Nothing is erased.'}" TextWrapping="Wrap" />
+        </Border>
+        <ContentControl x:Name="PageHost" />
+      </DockPanel>
+    </Grid>
+  </Grid>
+</mat:MatWindow>
