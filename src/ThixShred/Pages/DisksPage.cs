@@ -8,8 +8,8 @@ using ThixShred.Core.Models;
 namespace ThixShred.Pages;
 
 /// <summary>
-/// "Platten" (the start): every disk at the computer. One or many are chosen and erased ("Löschen …" opens <see cref="WipePage"/>); a disk that must never be erased is protected here. The disk of the
-/// system can be seen, but never chosen for anything.
+/// "Platten" (the start): every disk at the computer with what matters of its health. One or many are ticked and erased ("Löschen …" opens <see cref="WipePage"/>); a disk that must never be erased is
+/// protected here. The disk of the system can be seen, but never chosen for anything.
 /// </summary>
 public sealed class DisksPage : UserControl, IShredPage
 {
@@ -32,14 +32,14 @@ public sealed class DisksPage : UserControl, IShredPage
         _table = new DataTable(
         [
             new TableColumn(T("Platte", "Disk"), new GridLength(1, GridUnitType.Star), row => Look.DiskName(((DiskDevice)row).Model, ((DiskDevice)row).Serial, DiskService.WhyNot((DiskDevice)row) is null)),
-            new TableColumn(T("Nr.", "No."), new GridLength(34), row => DataTable.Text(((DiskDevice)row).Number.ToString(Culture), muted: true), HorizontalAlignment.Right),
-            new TableColumn(T("Größe", "Size"), new GridLength(64), row => DataTable.Text(Texts.DiskSize(((DiskDevice)row).Size)), HorizontalAlignment.Right),
-            new TableColumn(T("Art", "Kind"), new GridLength(92), row => DataTable.Text(Texts.Kind(((DiskDevice)row).Bus, ((DiskDevice)row).IsSolidState), muted: true)),
-            new TableColumn(T("Zustand", "Health"), new GridLength(106), row => HealthOf((DiskDevice)row)),
+            new TableColumn(T("Nr.", "No."), new GridLength(28), row => DataTable.Text(((DiskDevice)row).Number.ToString(Culture), muted: true), HorizontalAlignment.Right),
+            new TableColumn(T("Größe", "Size"), new GridLength(58), row => DataTable.Text(Texts.DiskSize(((DiskDevice)row).Size)), HorizontalAlignment.Right),
+            new TableColumn(T("Art", "Kind"), new GridLength(80), row => DataTable.Text(Texts.Kind(((DiskDevice)row).Bus, ((DiskDevice)row).IsSolidState), muted: true)),
+            new TableColumn(T("Zustand", "Health"), new GridLength(150), row => HealthOf((DiskDevice)row)),
             new TableColumn("°C", new GridLength(26), row => DataTable.Text(SmartService.TemperatureOf((DiskDevice)row)?.ToString(Culture) ?? "–", muted: true), HorizontalAlignment.Right),
-            new TableColumn(T("Darauf", "Contents"), new GridLength(104), row => DataTable.Text(Texts.OnDisk((DiskDevice)row), muted: true)),
-            new TableColumn("Status", new GridLength(142), row => StateOf((DiskDevice)row)),
-        ], T("Platten", "Disks"), pageSize: 100) { IsDense = true, KeyOf = row => ((DiskDevice)row).Id + ((DiskDevice)row).Key, EmptyText = T("Keine Platte gefunden.", "No disk found.") };
+            new TableColumn(T("Darauf", "Contents"), new GridLength(90), row => DataTable.Text(Texts.OnDisk((DiskDevice)row), muted: true)),
+            new TableColumn("Status", new GridLength(124), row => StateOf((DiskDevice)row)),
+        ], T("Platten", "Disks"), pageSize: 100) { IsDense = true, HasCheckBoxes = true, KeyOf = row => ((DiskDevice)row).Id + ((DiskDevice)row).Key, EmptyText = T("Keine Platte gefunden.", "No disk found.") };
         _toolbar.Changed += (_, _) => Show();
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => OpenDetails((DiskDevice)row);
@@ -54,8 +54,8 @@ public sealed class DisksPage : UserControl, IShredPage
         _all.Click += (_, _) => _table.Select([.. _table.Items.Cast<DiskDevice>().Where(device => DiskService.WhyNot(device) is null)]);
         _protect.Click += (_, _) => ToggleProtection();
         Content = PageLayout.List(T("Platten", "Disks"),
-            T("Wähle eine oder viele Platten (Strg oder Umschalt) und lösche sie. Schütze Platten, die nie gelöscht werden dürfen.",
-                "Choose one disk or many (Ctrl or Shift) and erase them. Protect disks that must never be erased."),
+            T("Hake eine oder viele Platten an und lösche sie. Schütze Platten, die nie gelöscht werden dürfen.",
+                "Tick one disk or many and erase them. Protect disks that must never be erased."),
             _toolbar, _message, _table, new ActionBar { Children = { _wipe, _details, _all, _protect } }, _count);
         DiskService.Changed += (_, _) => Ui.Post(Show);
         WipeService.Changed += (_, _) => Ui.Post(Show);
@@ -96,7 +96,31 @@ public sealed class DisksPage : UserControl, IShredPage
         }
     }
 
-    private static Control HealthOf(DiskDevice device) => SmartService.Of(device) is { } reading ? DiskPage.HealthLook(reading.Health.Verdict) : DataTable.Text("…", muted: true);
+    /// <summary>The verdict, and under it what matters most (<see cref="SmartTexts.Brief"/>); the tooltip has all of it.</summary>
+    private static Control HealthOf(DiskDevice device)
+    {
+        if (SmartService.Of(device) is not { } reading)
+        {
+            return DataTable.Text("…", muted: true);
+        }
+
+        var health = reading.Health;
+        var brief = SmartTexts.Brief(health);
+        if (brief.Length == 0)
+        {
+            brief = health.IsStuck ? T("antwortet nicht", "does not answer")
+                : health.Source == SmartSource.System ? T("Urteil von macOS", "verdict of macOS")
+                : !SmartService.CanAskDirectly(device) ? T("verrät nichts", "tells nothing")
+                : SmartService.IsAskingWithRights ? T("fragt mit Rechten …", "asking with rights …")
+                : T("nur mit Adminrechten", "only with admin rights");
+        }
+
+        var line = new TextBlock { Text = brief, FontSize = MatTokens.Type.FsXs, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }.Themed("MatText.Muted");
+        var cell = new StackPanel { Spacing = 1, Children = { DiskPage.HealthLook(health.Verdict), line } };
+        var details = SmartTexts.Details(health, reading.WasAskedDirectly);
+        ToolTip.SetTip(cell, details.Length > 0 ? details : null);
+        return cell;
+    }
 
     private void OpenDetails(DiskDevice device) => (Ui.WindowOf(this) as MainWindow)?.ShowDisk(device);
 

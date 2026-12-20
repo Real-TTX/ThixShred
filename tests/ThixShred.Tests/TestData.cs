@@ -42,6 +42,7 @@ internal static class TestSandbox
         DiskService.ListForTests = () => [];
         SmartService.ReadForTests = _ => new HealthReport();
         ElevatedHelper.ServeForTests = _ => throw new IOException("No test starts the real helper process.");
+        ElevatedHelper.DeclineForTests = () => true; // and the window does not try by itself
     }
 }
 
@@ -67,6 +68,7 @@ internal sealed class TestData : IDisposable
         DiskService.Reset();
         DiskService.ListForTests = () => [.. Devices];
         SmartService.ReadForTests = id => Health.GetValueOrDefault(id) ?? new HealthReport();
+        ElevatedHelper.DeclineForTests = null;
         ElevatedHelper.ServeForTests = pipe =>
         {
             Interlocked.Increment(ref _helpers);

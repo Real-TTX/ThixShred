@@ -10,7 +10,7 @@ namespace ThixShred.Pages;
 
 /// <summary>
 /// One disk: what it is, and everything it tells of its health – the few values that matter as tiles, below them every SMART value with its marks and limits. A disk behind a dock keeps silent until it
-/// is asked with administrator rights; the button for that stands where the values would be.
+/// is asked with administrator rights: ThixShred does that by itself (<see cref="SmartService.AskWithRights"/>), and "Neu lesen" does it when the person said no to the rights before.
 /// </summary>
 public sealed class DiskPage : UserControl, IShredPage
 {
@@ -26,7 +26,6 @@ public sealed class DiskPage : UserControl, IShredPage
     private readonly TextBlock _read = Look.Muted("");
     private readonly Button _wipe = PageLayout.Primary("trash", T("Löschen …", "Erase …"));
     private readonly Button _refresh = PageLayout.Button("refresh", T("Neu lesen", "Read again"));
-    private readonly Button _direct = PageLayout.Button("key", T("Platte direkt fragen", "Ask the disk directly"));
     private bool _isReading;
 
     public DiskPage(DiskDevice device)
@@ -44,11 +43,10 @@ public sealed class DiskPage : UserControl, IShredPage
             new TableColumn(T("Urteil", "Verdict"), new GridLength(110), row => Verdict((SmartValue)row)),
         ], T("SMART-Werte", "SMART values"), pageSize: 100) { IsDense = true, KeyOf = row => ((SmartValue)row).Id };
 
-        ToolTip.SetTip(_direct, T("Fragt die Platte selbst, auch hinter einem USB-Dock. Dafür braucht ThixShred einmal Administratorrechte. Gelesen wird nur.",
-            "Asks the disk itself, also behind a USB dock. ThixShred needs administrator rights for this once. It only reads."));
         _wipe.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowPlan([_device]);
+        ToolTip.SetTip(_refresh, T("Liest die Werte noch einmal. Hält die Platte ohne Administratorrechte etwas zurück, fragt ThixShred sie mit Rechten; gelesen wird nur.",
+            "Reads the values again. When the disk keeps something back without administrator rights, ThixShred asks it with rights; it only reads."));
         _refresh.Click += async (_, _) => await ReadAsync(() => SmartService.RefreshAsync(_device));
-        _direct.Click += async (_, _) => await ReadAsync(() => SmartService.AskDirectlyAsync([_device]));
         var back = PageLayout.Back();
         back.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowDisks();
 
@@ -62,7 +60,7 @@ public sealed class DiskPage : UserControl, IShredPage
         var head = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 10), Children = { tiles, _read } };
         Grid.SetRow(_table, 1);
         Content = PageLayout.Form(PageLayout.Header(new TextBlock { Text = Texts.Name(device.Model) }, new TextBlock { Text = facts }), _message,
-            new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(0, 6, 0, 0), Children = { head, _table } }, new ActionBar { Children = { _wipe, _refresh, _direct, back } });
+            new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(0, 6, 0, 0), Children = { head, _table } }, new ActionBar { Children = { _wipe, _refresh, back } });
 
         // a page of its own for every disk that is looked at: it listens only while it is on the screen
         AttachedToVisualTree += (_, _) =>
@@ -84,7 +82,7 @@ public sealed class DiskPage : UserControl, IShredPage
 
     public StatTile HoursTile => _hours;
 
-    public Button DirectButton => _direct;
+    public Button RefreshButton => _refresh;
 
     public InfoBar Message => _message;
 
@@ -162,14 +160,15 @@ public sealed class DiskPage : UserControl, IShredPage
         _table.EmptyText = reading is null ? T("Wird gelesen …", "Reading …")
             : OperatingSystem.IsMacOS() ? T("macOS verrät nur, ob die Platte gesund ist, nicht ihre einzelnen Werte.", "macOS only tells whether the disk is healthy, not its single values.")
             : health.IsStuck ? T("Die Platte oder ihr Dock hat nicht geantwortet. ThixShred fragt von selbst nicht noch einmal, erst wenn du auf „Neu lesen“ klickst.", "The disk or its dock did not answer. ThixShred does not ask again by itself, only when you click “Read again”.")
-            : reading.WasAskedDirectly ? T("Die Platte oder ihr Dock gibt keine SMART-Werte heraus.", "The disk or its dock does not give out any SMART values.")
-            : T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. Klicke auf „Platte direkt fragen“.", "Without administrator rights this disk gives nothing out, often because of a USB dock. Click “Ask the disk directly”.");
-        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}"
+            : reading.WasAskedDirectly || !SmartService.CanAskDirectly(_device) ? T("Die Platte oder ihr Dock gibt keine SMART-Werte heraus.", "The disk or its dock does not give out any SMART values.")
+            : SmartService.IsAskingWithRights ? T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. ThixShred fragt sie gleich mit Rechten …",
+                "Without administrator rights this disk gives nothing out, often because of a USB dock. ThixShred is about to ask it with rights …")
+            : T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. „Neu lesen“ fragt sie mit Rechten.", "Without administrator rights this disk gives nothing out, often because of a USB dock. “Read again” asks it with rights.");
+        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source, reading.WasAskedDirectly)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}"
+                                                                                                 + (SmartService.CanAskDirectly(_device) && !SmartService.IsAskingWithRights ? " · " + T("die Grenzwerte erst mit Administratorrechten („Neu lesen“)", "the limits only with administrator rights (“Read again”)") : "")
                                                                                                  + (health.Hidden is { State: HiddenState.None or HiddenState.Found } ? " · " + F("Versteckte Bereiche: {0}", "Hidden areas: {0}", Texts.Hidden(health.Hidden)) : "");
         _read.IsVisible = _read.Text.Length > 0;
         _refresh.IsEnabled = !_isReading;
-        _direct.IsVisible = SmartService.CanAskDirectly(_device);
-        _direct.IsEnabled = !_isReading;
         _wipe.IsEnabled = DiskService.WhyNot(_device) is null;
         ToolTip.SetTip(_wipe, DiskService.WhyNot(_device));
     }

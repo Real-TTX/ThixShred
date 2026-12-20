@@ -100,6 +100,9 @@ public partial class MainWindow : MatWindow
         ApplySidebar();
         RefreshStatus();
         ShowDisks();
+
+        // the person sees the window: from now on a disk that keeps something back is asked with administrator rights (never out of the tray at the start of Windows)
+        Opened += (_, _) => SmartService.AskWithRights();
     }
 
     /// <summary>Set by App when the application ends: then the window really closes.</summary>

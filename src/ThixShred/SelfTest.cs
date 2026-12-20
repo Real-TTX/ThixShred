@@ -128,6 +128,7 @@ internal static class SelfTest
         {
             DiskService.ListForTests = () => SampleData.Disks;
             DiskService.Refresh();
+            ElevatedHelper.DeclineForTests = () => true; // the window never starts the real helper process in the self test
             var window = new MainWindow();
             window.ShowFromTray();
             await Settle();

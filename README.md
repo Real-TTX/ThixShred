@@ -88,7 +88,8 @@ deshalb besser über die Selbstlöschung, andere SSDs mit sehr vertraulichen Dat
 - **Versteckte Bereiche** (HPA, DCO) findet ThixShred, löscht sie aber nicht. Antwortet die Platte nicht auf die Frage danach, oder läuft ThixShred unter macOS, steht „ließ sich nicht prüfen“ im Zertifikat.
 - **Ersetzte Sektoren** erreicht kein Programm mehr. Wie viele eine Platte ersetzt hat, steht im Zertifikat.
 - **Hinter einem RAID-Controller** sieht ThixShred nur den Verbund, nicht die einzelnen Platten.
-- **SMART hinter USB-Docks:** Viele Docks antworten erst auf „Platte direkt fragen“ (mit Administratorrechten), manche gar nicht. macOS verrät nur, ob eine Platte gesund ist, keine einzelnen Werte und keine
+- **SMART hinter USB-Docks:** Viele Docks antworten erst mit Administratorrechten, manche gar nicht. ThixShred fragt sie damit von selbst, sobald das Fenster offen ist
+  (Windows fragt dafür einmal nach den Rechten). macOS verrät nur, ob eine Platte gesund ist, keine einzelnen Werte und keine
   Temperatur.
 - **Ein Löschzertifikat von ThixShred** belegt, was ThixShred getan hat. Es ersetzt keine Zulassung durch eine Prüfstelle. Verlangt dein Auftraggeber ein zugelassenes Produkt, kläre das vorher.
 

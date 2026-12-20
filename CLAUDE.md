@@ -39,7 +39,7 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 - `dotnet build ThixShred.slnx` – expected: 0 warnings, 0 errors.
 - `dotnet test tests/ThixShred.Tests` (about a minute; groups may run side by side with `--no-build --filter`): `EngineTests` (every method byte by byte, the sample, defects, disks that lie, hang or leave, going on, the disk
   that erases itself), `QueueTests` (the real helper behind the real pipe: forty at once, the limit, refusals, unplugging, restarts), `SystemDiskTests` (which disk the system needs), `SmartTests` (SATA, docks, SAS, NVMe, nonsense; limits, docks that
-  hang; asking with rights), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
+  hang; asking with rights by itself once the window is there, and not again after a no), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
   simulated disks at real speeds), `LanguageTests` (English without a German word), `PlatformTests`, `UpdateChannelTests`. `THIXSHRED_SCREENSHOTS=<folder>` keeps the screenshots.
 - **After a change in `Wiping/` or `Infrastructure/Disks`: run `.github/workflows/wipe-check.yml`** (by hand, or push to the branch `wipe-check`): virtual disks with mounted volumes and an open file; afterwards the raw file
   is searched without ThixShred.
@@ -61,7 +61,7 @@ src/ThixShred.Core      (no UI)
   Infrastructure/       ShredStore (SQLite shred.db: WipeJob), TokenStore + MacKeychain (device token of MatCloud), …
   MatCloud/             the contract, a COPY (`node tools/contract-copy.js <ThixShred>/src/ThixShred.Core` in MatCloud): never edit it here
   Business/             static classes: DiskService (watcher, protection, WhyNot), SmartService (health of every connected disk), WipeService (the queue, the log, estimates), CloudService (MatCloud), SettingsService, AccessPolicy, SampleData (pictures and demo), setup/update/autostart
-src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage (method + confirmation), QueuePage (tiles or list), LogPage ("Zertifikate"), SettingsPage, AboutPage; Controls/QueueRow (the live cells and tiles), SpeedCurve;
+src/ThixShred           pages DisksPage (boxes to tick, the health of every disk), DiskPage (SMART of one disk), WipePage (method + confirmation), QueuePage (tiles or list), LogPage ("Zertifikate"), SettingsPage, AboutPage; Controls/QueueRow (the live cells and tiles), SpeedCurve;
                         Reports/CertificateSheet + PaperPages (PDF with Skia), CertificateKeeper (saves them by itself); Texts, SmartTexts = the words of every model value
 ```
 
@@ -78,8 +78,13 @@ src/ThixShred           pages DisksPage, DiskPage (SMART of one disk), WipePage 
   `NotErased`. ATA Secure Erase and Sanitize are only let through in WinPE, so SATA SSDs are overwritten.
 - **The queue** lives in the app, the helper only does what it is told. Positions are saved every 20 s; going on begins 256 MiB earlier (the cache of the disk).
 - **Live numbers** come every 400 ms for all disks in one message. `QueueRow` objects stay the same and only change the words of their cells; never rebuild the list for progress.
-- **SMART** is read when a disk is connected and every 5 minutes, without rights: NVMe health log, else the failure prediction of Windows with its table. Docks and SAS disks often answer only with rights: "Platte direkt
-  fragen" asks through the helper (ATA pass-through, then INQUIRY, SAT 16/12, the log pages of SAS). macOS only tells healthy or not. A table counts only when its checksum is right.
+- **SMART** is read when a disk is connected and every 5 minutes: NVMe health log, else the failure prediction of Windows with its table (without the limits of the maker). Docks and SAS disks often answer only
+  with rights, through the helper (ATA pass-through, then INQUIRY, SAT 16/12, the log pages of SAS). There is no button for it: **once the window is on the screen** (`SmartService.AskWithRights`, never from a
+  start into the tray) a disk that keeps something back starts the helper by itself, one UAC question, and from then on every disk is asked through it. Said no: nothing asks by itself again, "Neu lesen" does.
+  A disk that is being erased is left to its job. The snapshots and the self test refuse the helper (`ElevatedHelper.DeclineForTests`): they never start the real one. macOS only tells healthy or not. A table
+  counts only when its checksum is right.
+- **The list of disks** shows the verdict and under it what matters most (`SmartTexts.Brief`: defects, the wear of an SSD, the running time); the tooltip has all of it. Disks are ticked
+  (`DataTable.HasCheckBoxes`: the box of a row is the selection of its row; Ctrl and Shift go on working).
 - **At its limit only a value with the pre-failure flag makes a disk "Schlecht"** (`SmartValue.HasFailed`, bit 0 of the flags); the others are old or warm (190 of a Seagate at 55 °C): "Auffällig" in their own line, here and on
   the certificate, and the verdict of the disk stays. The marks 0, 254 and 255 are none (`IsRated`). Values stored before 20.12.2026 have no flag: the verdict of their disk stays as it was stored, the line says "Auffällig".
 - **A disk that hung** is not asked by itself again: not every 5 minutes (`SmartService.ReadAll`), not for its temperature while it is erased (`WiperHost.LookAtHealth`; if it was resting, it goes on), not for hidden areas. "Neu

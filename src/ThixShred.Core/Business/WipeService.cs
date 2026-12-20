@@ -417,6 +417,9 @@ public static class WipeService
 
     // ---- The helper process -------------------------------------------------------------------------------------------------------------
 
+    /// <summary>The helper process runs: what it is asked, it asks the disks with administrator rights.</summary>
+    internal static bool IsHelperRunning => _client is { IsLost: false };
+
     /// <summary>Asks the helper process for the SMART values of a disk; null when it does not run or does not answer in time.</summary>
     internal static async Task<HealthReport?> AskHealthAsync(string diskId)
     {

@@ -8,6 +8,7 @@ using ThixShred.Core.Business;
 using ThixShred.Core.Infrastructure;
 using ThixShred.Core.Models;
 using ThixShred.Core.Platform;
+using ThixShred.Core.Wiping;
 
 namespace ThixShred;
 
@@ -122,7 +123,10 @@ internal static class Snapshot
         {
             DiskService.Refresh();
             DiskService.Protect([SampleData.Protected], true);
-            Task.WaitAll([.. SampleData.Disks.Select(SmartService.RefreshAsync)]);
+            foreach (var disk in SampleData.Disks)
+            {
+                SmartService.KeepForSnapshots(disk, SampleData.HealthOf(disk.Id));
+            }
 
             SettingsService.Update(settings => settings with
             {
@@ -353,9 +357,11 @@ internal static class Snapshot
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         DiskService.ListForTests = () => SampleData.Disks;
         SmartService.ReadForTests = SampleData.HealthOf;
+        ElevatedHelper.DeclineForTests = () => true; // the window never starts the real helper process here
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
         return new Restore(() =>
         {
+            ElevatedHelper.DeclineForTests = null;
             ProcessRunner.ForTests = null;
             DiskService.ListForTests = null;
             SmartService.ReadForTests = null;

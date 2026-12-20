@@ -13,6 +13,9 @@ internal static class ElevatedHelper
     /// <summary>Tests and the demo serve the pipe themselves, with disks that do not exist.</summary>
     internal static Action<Stream>? ServeForTests { get; set; }
 
+    /// <summary>Tests: the person says no to the rights (true) – asked before <see cref="ServeForTests"/>.</summary>
+    internal static Func<bool>? DeclineForTests { get; set; }
+
     public static async Task<Stream> StartAsync(CancellationToken cancellationToken)
     {
         var pipeName = OperatingSystem.IsWindows() ? $"thixshred-{Guid.NewGuid():N}" : Path.Combine("/tmp", $"thixshred-{Guid.NewGuid():N}");
@@ -20,6 +23,11 @@ internal static class ElevatedHelper
         var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, options, 1 << 20, 1 << 16);
         try
         {
+            if (DeclineForTests?.Invoke() == true)
+            {
+                throw new System.ComponentModel.Win32Exception(1223);
+            }
+
             if (ServeForTests is { } serve)
             {
                 var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);

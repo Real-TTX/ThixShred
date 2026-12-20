@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MatDesktop;
 using ThixShred.Controls;
 using ThixShred.Core.Business;
@@ -227,15 +228,31 @@ public sealed class UiTests
         var sata = data.Connect("SN-1");
         var dock = data.Connect("SN-2", bus: DiskBus.Usb);
         data.Health[sata.Id] = SampleData.HealthOf(SampleData.Disks[16].Id);
+        data.Health[dock.Id] = SampleData.HealthOf(SampleData.Disks[9].Id); // what the dock lets through with rights
+        SmartService.ReadForTests = id => id == dock.Id ? new HealthReport() : data.Health.GetValueOrDefault(id) ?? new HealthReport();
         Task.WaitAll(SmartService.RefreshAsync(sata), SmartService.RefreshAsync(dock));
+        Assert.Equal(0, data.Helpers); // no question of the system before the window is there
         var window = Open();
         var page = window.DisksPage;
         Assert.Contains("Gut", TextsOf(window));
+
+        // the window is there: the disk in the dock is asked with rights by itself, and the list tells what matters of every disk
+        if (!OperatingSystem.IsMacOS())
+        {
+            WaitUntil(window, () => SmartService.Of(dock) is { WasAskedDirectly: true } && SmartService.Of(sata) is { WasAskedDirectly: true });
+            Assert.Equal(1, data.Helpers);
+            page.Refresh(); // the list draws itself a moment after the values came, with a timer
+            Settle(window);
+            Assert.Contains("Auffällig", TextsOf(window));
+        }
+
+        Assert.Contains(TextsOf(window), text => text.Contains("Std.", StringComparison.Ordinal));
         page.Table.Select([sata]);
         Click(window, page.DetailsButton);
         var disk = Assert.IsType<DiskPage>(window.CurrentPage);
         Assert.Equal(("Gut", data.Health[sata.Id].Values.Count), (disk.HealthTile.Value, disk.Table.Items.Count));
         Assert.Contains("Unlesbare Sektoren, die warten", TextsOf(window));
+        Assert.Contains(TextsOf(window), text => text.StartsWith(OperatingSystem.IsMacOS() ? "SMART-Tabelle der Platte, über Windows" : "SMART-Tabelle der Platte, direkt gefragt", StringComparison.Ordinal));
         Save(window, "disk-smart");
 
         // an SSD has one tile more
@@ -246,23 +263,64 @@ public sealed class UiTests
         Settle(window);
         Save(window, "disk-ssd");
 
-        // a dock that keeps silent: the page says why, and offers to ask the disk itself
+        // the dock told everything with rights; on macOS it keeps silent, and the page says why
         window.ShowDisk(dock);
+        Settle(window);
+        disk = Assert.IsType<DiskPage>(window.CurrentPage);
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.Equal("Unbekannt", disk.HealthTile.Value);
+            Assert.Empty(disk.Table.Items);
+        }
+        else
+        {
+            Assert.Equal(("Auffällig", data.Health[dock.Id].Values.Count), (disk.HealthTile.Value, disk.Table.Items.Count));
+        }
+
+        // a disk that keeps silent even with rights
+        var silent = data.Connect("SN-4", bus: DiskBus.Usb);
+        data.Health[silent.Id] = new HealthReport();
+        Task.WaitAll(SmartService.RefreshAsync(silent));
+        window.ShowDisk(silent);
         Settle(window);
         disk = Assert.IsType<DiskPage>(window.CurrentPage);
         Assert.Equal("Unbekannt", disk.HealthTile.Value);
         Assert.Empty(disk.Table.Items);
-        if (!OperatingSystem.IsMacOS())
-        {
-            data.Health[dock.Id] = SampleData.HealthOf(SampleData.Disks[9].Id);
-            SmartService.ReadForTests = _ => new HealthReport();
-            Click(window, disk.DirectButton);
-            WaitUntil(window, () => disk.Table.Items.Count > 0);
-            Settle(window);
-            Assert.Equal("Auffällig", disk.HealthTile.Value);
-            Assert.False(disk.DirectButton.IsVisible);
-        }
 
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Many_disks_are_ticked_without_ctrl()
+    {
+        using var data = new TestData();
+        var disks = Enumerable.Range(1, 4).Select(number => data.Connect($"SN-{number}")).ToList();
+        var window = Open();
+        var page = window.DisksPage;
+        string[] Chosen() => [.. page.Table.SelectedItems.Cast<DiskDevice>().Select(device => device.Serial)];
+
+        Tick(window, BoxOf(page.Table, 0));
+        Tick(window, BoxOf(page.Table, 2));
+        Assert.Equal(["SN-1", "SN-3"], Chosen());
+        Assert.Null(page.Table.CheckAll.IsChecked); // some of them
+        Assert.Contains(TextsOf(window), text => text.StartsWith("2 von 4 Platten ausgewählt", StringComparison.Ordinal));
+        Assert.True(page.WipeButton.IsEnabled);
+
+        // the box of a row takes it away again, the box above takes all of them
+        Tick(window, BoxOf(page.Table, 0));
+        Assert.Equal(["SN-3"], Chosen());
+        Tick(window, page.Table.CheckAll);
+        Assert.Equal(4, Chosen().Length);
+        Assert.True(page.Table.CheckAll.IsChecked);
+        Tick(window, page.Table.CheckAll);
+        Assert.Empty(Chosen());
+        Assert.False(page.Table.CheckAll.IsChecked);
+
+        // Ctrl still works, and the boxes say the same
+        page.Table.Select([disks[1], disks[3]]);
+        Settle(window);
+        Assert.Equal([false, true, false, true], Enumerable.Range(0, 4).Select(row => BoxOf(page.Table, row).IsChecked == true));
+        Save(window, "disks-ticked");
         window.Close();
     }
 
@@ -657,6 +715,19 @@ public sealed class UiTests
         Settle(window);
         return window;
     }
+
+    /// <summary>A box clicked with the mouse, as a person would (raising Click would not tick it).</summary>
+    private static void Tick(Window window, CheckBox box)
+    {
+        Assert.True(box.IsEffectivelyEnabled);
+        var center = box.TranslatePoint(new Point(box.Bounds.Width / 2, box.Bounds.Height / 2), window) ?? throw new InvalidOperationException("The box is not in the window.");
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Settle(window);
+    }
+
+    private static CheckBox BoxOf(DataTable table, int row) =>
+        table.List.ContainerFromIndex(row)?.GetVisualDescendants().OfType<CheckBox>().First() ?? throw new InvalidOperationException($"Row {row} is not shown.");
 
     private static void Click(Window window, Button button)
     {

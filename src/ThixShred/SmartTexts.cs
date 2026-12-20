@@ -68,8 +68,85 @@ internal static class SmartTexts
     public static string Years(long hours) => hours < 24 * 60 ? T("fast neu", "nearly new") : hours < 24 * 365 ? F("{0} Monate am Stück", "{0} months in a row", (hours / 730).ToString(Culture))
         : F("{0} Jahre am Stück", "{0} years in a row", (hours / 8766.0).ToString("0.#", Culture));
 
-    public static string Source(SmartSource source) => source switch
+    /// <summary>
+    /// The line under the verdict in the list of disks: what matters most, two things at most – defects first, then the wear of an SSD, the running time, and that there are no defects.
+    /// Empty: the disk told none of it.
+    /// </summary>
+    public static string Brief(HealthReport health)
     {
+        var defects = Defects(health);
+        var parts = new List<string>();
+        if (defects > 0)
+        {
+            parts.Add(F("{0} Defekte", "{0} defects", Ui.FormatCount(defects.Value)));
+        }
+
+        if (health.Values.FirstOrDefault(value => value.Id == SmartId.NvmeMediaErrors) is { Raw: > 0 } errors)
+        {
+            parts.Add(F("{0} Medienfehler", "{0} media errors", Ui.FormatCount(errors.Raw)));
+        }
+
+        if (health.WearPercent is { } wear)
+        {
+            parts.Add(F("{0} % abgenutzt", "{0} % worn", wear));
+        }
+
+        if (health.PowerOnHours is { } hours)
+        {
+            parts.Add(Hours(hours));
+        }
+
+        if (defects == 0)
+        {
+            parts.Add(T("keine Defekte", "no defects"));
+        }
+
+        return string.Join(" · ", parts.Take(2));
+    }
+
+    /// <summary>Everything of <see cref="Brief"/> and where it comes from, one line each (the tooltip in the list of disks).</summary>
+    public static string Details(HealthReport health, bool isDirect)
+    {
+        var lines = new List<string>();
+        if (health.PowerOnHours is { } hours)
+        {
+            lines.Add($"{T("Laufzeit", "Running time")}: {Hours(hours)} ({Years(hours)})");
+        }
+
+        void Add(string name, long? count)
+        {
+            if (count is { } number)
+            {
+                lines.Add($"{name}: {Ui.FormatCount(number)}");
+            }
+        }
+
+        Add(T("Ersetzte Sektoren", "Reallocated sectors"), health.ReallocatedSectors);
+        Add(T("Wartende Sektoren", "Pending sectors"), health.PendingSectors);
+        Add(T("Unkorrigierbare Sektoren", "Uncorrectable sectors"), health.UncorrectableSectors);
+        Add(T("Medienfehler", "Media errors"), health.Values.FirstOrDefault(value => value.Id == SmartId.NvmeMediaErrors)?.Raw);
+        if (health.WearPercent is { } wear)
+        {
+            lines.Add($"{T("Abnutzung", "Wear")}: {wear} %");
+        }
+
+        if (health.Source != SmartSource.None)
+        {
+            lines.Add(Source(health.Source, isDirect));
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>The sectors the disk counts as bad: replaced, waiting and uncorrectable; null when it counts none of them.</summary>
+    public static long? Defects(HealthReport health) => health is { ReallocatedSectors: null, PendingSectors: null, UncorrectableSectors: null } ? null
+        : (health.ReallocatedSectors ?? 0) + (health.PendingSectors ?? 0) + (health.UncorrectableSectors ?? 0);
+
+    /// <summary>Where the values come from; <paramref name="isDirect"/>: asked with administrator rights or not, null: not said (the certificate).</summary>
+    public static string Source(SmartSource source, bool? isDirect = null) => source switch
+    {
+        SmartSource.Ata when isDirect == true => T("SMART-Tabelle der Platte, direkt gefragt", "SMART table of the disk, asked directly"),
+        SmartSource.Ata when isDirect == false => T("SMART-Tabelle der Platte, über Windows", "SMART table of the disk, through Windows"),
         SmartSource.Ata => T("SMART-Tabelle der Platte", "SMART table of the disk"),
         SmartSource.Nvme => T("Protokoll der NVMe-SSD", "Log of the NVMe SSD"),
         SmartSource.Scsi => T("Protokollseiten der SAS-Platte", "Log pages of the SAS disk"),

@@ -411,6 +411,79 @@ public sealed class SmartTests
     }
 
     [Fact]
+    public async Task Once_the_window_is_there_every_disk_tells_everything_without_a_button()
+    {
+        using var data = new TestData();
+        var sata = data.Connect("SATA-1");
+        data.Health[sata.Id] = SampleData.HealthOf(SampleData.Disks[16].Id);
+        // what Windows tells without rights: the table, but not the limits of the maker
+        SmartService.ReadForTests = id => data.Health.GetValueOrDefault(id) is { } told ? told with { Values = [.. told.Values.Select(value => value with { Threshold = null })] } : new HealthReport();
+        await SmartService.RefreshAsync(sata);
+        Assert.Equal((false, 0), (SmartService.Of(sata)!.WasAskedDirectly, data.Helpers));
+        Assert.All(SmartService.Of(sata)!.Health.Values, value => Assert.Null(value.Threshold));
+
+        SmartService.AskWithRights(); // the window is on the screen
+        if (OperatingSystem.IsMacOS())
+        {
+            await Task.Delay(200);
+            Assert.Equal(0, data.Helpers); // macOS tells nothing more with rights
+            return;
+        }
+
+        await TestData.Until(() => SmartService.Of(sata) is { WasAskedDirectly: true }, "the disk is asked with rights");
+        Assert.Equal(1, data.Helpers);
+        Assert.Contains(SmartService.Of(sata)!.Health.Values, value => value.Threshold > 0);
+
+        // a disk that comes later is asked with rights at once, without a second question of the system
+        var dock = data.Connect("DOCK-1", bus: DiskBus.Usb);
+        data.Health[dock.Id] = SampleData.HealthOf(SampleData.Disks[9].Id);
+        SmartService.ReadAll(isForced: false);
+        await TestData.Until(() => SmartService.Of(dock) is { WasAskedDirectly: true }, "the new disk is asked with rights");
+        Assert.Equal((1, DiskHealth.Watch), (data.Helpers, SmartService.Of(dock)!.Health.Verdict));
+        Assert.Empty(WipeService.Queue); // asking is not erasing
+    }
+
+    [Fact]
+    public async Task A_person_who_says_no_to_the_rights_is_asked_again_only_by_read_again()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            return; // nothing is asked with rights there
+        }
+
+        using var data = new TestData();
+        var dock = data.Connect("DOCK-1", bus: DiskBus.Usb);
+        data.Health[dock.Id] = SampleData.HealthOf(SampleData.Disks[16].Id);
+        SmartService.ReadForTests = _ => new HealthReport(); // the dock keeps silent without rights
+        var questions = 0;
+        Core.Wiping.ElevatedHelper.DeclineForTests = () =>
+        {
+            Interlocked.Increment(ref questions);
+            return true;
+        };
+        await SmartService.RefreshAsync(dock);
+        SmartService.AskWithRights();
+        await TestData.Until(() => SmartService.IsDeclined && !SmartService.IsAskingWithRights, "the person said no");
+        Assert.Equal((1, 0), (questions, data.Helpers));
+
+        // nothing asks by itself again: not the next reading, not a disk that comes
+        data.Connect("DOCK-2", bus: DiskBus.Usb);
+        SmartService.ReadAll(isForced: true);
+        await TestData.Until(() => SmartService.Of(data.Devices[1]) is not null, "the new disk is read");
+        await Task.Delay(200);
+        Assert.Equal(1, questions);
+
+        // "Neu lesen" asks: no again, then yes
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => SmartService.RefreshAsync(dock));
+        Assert.Contains("Administratorrechte", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(2, questions);
+        Core.Wiping.ElevatedHelper.DeclineForTests = null;
+        await SmartService.RefreshAsync(dock);
+        var reading = SmartService.Of(dock)!;
+        Assert.Equal((true, SmartSource.Ata, 1, false), (reading.WasAskedDirectly, reading.Health.Source, data.Helpers, SmartService.IsDeclined));
+    }
+
+    [Fact]
     public async Task A_disk_that_hung_is_only_asked_again_when_the_person_wants_it()
     {
         using var data = new TestData();
