@@ -90,15 +90,17 @@ public sealed class QueueTests : IDisposable
     {
         SettingsService.Update(settings => settings with { MaximumAtOnce = 1 });
         var devices = Enumerable.Range(1, 4).Select(index => _data.Connect($"SN-{index}", megabytes: 8)).ToList();
+        var mayGoOn = new ManualResetEventSlim(); // held: a busy computer had the first one erased before the next line
         foreach (var disk in _data.Contents.Values)
         {
-            disk.Before = (_, _, _) => Thread.Sleep(100);
+            disk.Before = (_, _, _) => mayGoOn.Wait(TimeSpan.FromSeconds(20));
         }
 
         await WipeService.AddAsync(devices, Zeros);
         Assert.Equal(1, WipeService.Summary().Running);
         SettingsService.Update(settings => settings with { MaximumAtOnce = 0 });
         Assert.Equal(4, WipeService.Summary().Running);
+        mayGoOn.Set();
         await TestData.Until(() => IsOver, "all done");
     }
 

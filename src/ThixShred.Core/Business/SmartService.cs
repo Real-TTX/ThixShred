@@ -78,14 +78,27 @@ public static class SmartService
     /// <summary>
     /// Reads a disk now (the person wants it): one that would tell more with administrator rights is asked with them, also after the person said no once.
     /// </summary>
+    /// <exception cref="BusinessException">The person said no to the rights; the disk was read the usual way all the same.</exception>
     public static async Task RefreshAsync(DiskDevice device)
     {
+        BusinessException? refused = null;
         if (CanAskDirectly(device) && !WipeService.IsHelperRunning)
         {
-            await ConnectAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await ConnectAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (BusinessException exception)
+            {
+                refused = exception;
+            }
         }
 
         await ReadAsync(device).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            throw refused;
+        }
     }
 
     /// <summary>

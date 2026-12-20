@@ -473,10 +473,12 @@ public sealed class SmartTests
         await Task.Delay(200);
         Assert.Equal(1, questions);
 
-        // "Neu lesen" asks: no again, then yes
+        // "Neu lesen" asks: no again, and the disk is read the usual way all the same, then yes
+        SmartService.ReadForTests = _ => new HealthReport { Source = SmartSource.Ata, PowerOnHours = 7 }.Judge();
         var refused = await Assert.ThrowsAsync<BusinessException>(() => SmartService.RefreshAsync(dock));
         Assert.Contains("Administratorrechte", refused.Message, StringComparison.Ordinal);
         Assert.Equal(2, questions);
+        Assert.Equal((false, 7L), (SmartService.Of(dock)!.WasAskedDirectly, SmartService.Of(dock)!.Health.PowerOnHours ?? 0));
         Core.Wiping.ElevatedHelper.DeclineForTests = null;
         await SmartService.RefreshAsync(dock);
         var reading = SmartService.Of(dock)!;
