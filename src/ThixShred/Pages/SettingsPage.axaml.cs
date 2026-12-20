@@ -193,7 +193,7 @@ public partial class SettingsPage : UserControl
         var model = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod });
         var job = model with
         {
-            Operator = settings.Operator, Performer = settings.Performer, Host = settings.ShowsComputer ? model.Host : [], Note = "", IsSimulated = true,
+            Operator = settings.Operator, Performer = settings.Performer, Customer = settings.Performer.IsEmpty ? Party.Nobody : model.Customer, Host = settings.ShowsComputer ? model.Host : [], Note = "", IsSimulated = true,
         };
         Ui.OpenExternal(CertificateKeeper.PathOf(job));
     });

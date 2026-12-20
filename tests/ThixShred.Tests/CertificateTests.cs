@@ -26,7 +26,7 @@ public sealed class CertificateTests : IDisposable
         CertificateKeeper.Start();
     }
 
-    private string Folder => Path.Combine(_data.Folder, "Löschzertifikate");
+    private string Folder => Path.Combine(_data.Folder, "ThixShred");
 
     private List<string> Files => Directory.Exists(Folder) ? [.. Directory.GetFiles(Folder).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal)] : [];
 
@@ -88,6 +88,83 @@ public sealed class CertificateTests : IDisposable
         Assert.Equal("CertificateFolder", Assert.Throws<BusinessException>(() => SettingsService.Update(settings => settings with { CertificateFolder = "pdf" })).Field);
 
         void OnFailed(object? sender, string message) => told = message;
+    }
+
+    [Fact]
+    public async Task Certificates_move_along_from_the_folder_of_earlier_versions_and_nothing_else_does()
+    {
+        await WipeService.AddAsync([_data.Connect("SN-1")], Zeros);
+        await TestData.Until(() => WipeService.History is [{ CertificatePath.Length: > 0 }], "the PDF");
+        var job = WipeService.History[0];
+        CertificateKeeper.Stop();
+
+        // as 0.1.15 left it: with a list, with files of the person, and with one of the same name in the new folder
+        var former = Directory.CreateDirectory(Path.Combine(_data.Folder, "Löschzertifikate")).FullName;
+        var name = Path.GetFileName(job.CertificatePath);
+        File.Move(job.CertificatePath, Path.Combine(former, name));
+        WipeService.KeepCertificate(job.Id, Path.Combine(former, name));
+        await File.WriteAllTextAsync(Path.Combine(Folder, name), "another one");
+        await File.WriteAllTextAsync(Path.Combine(former, "2026-12-19 1530 Übersicht 2 Platten.pdf"), "list");
+        await File.WriteAllTextAsync(Path.Combine(former, "Vertrag.pdf"), "of the person");
+        var other = Directory.CreateDirectory(Path.Combine(_data.Folder, "Certificates of erasure")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(other, "2026-12-19 Disk SN erased.pdf"), "English");
+
+        CertificateKeeper.Start();
+        await TestData.Until(() => Files.Count == 4 && !Directory.Exists(other), "the files in the new folder");
+        Assert.Equal(["Vertrag.pdf"], Directory.GetFiles(former).Select(Path.GetFileName));
+        Assert.Contains("2026-12-19 1530 Übersicht 2 Platten.pdf", Files);
+        Assert.Equal("another one", await File.ReadAllTextAsync(Path.Combine(Folder, name)));
+        await TestData.Until(() => WipeService.History[0].CertificatePath.EndsWith("gelöscht (2).pdf", StringComparison.Ordinal), "the entry knows the new place");
+        Assert.True(File.Exists(WipeService.History[0].CertificatePath));
+    }
+
+    [AvaloniaFact]
+    public void Without_an_organization_and_a_customer_the_certificate_keeps_to_the_erasure()
+    {
+        var job = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod });
+        string[] people = ["Durchgeführt von", "Kunde", "Ort, Datum", "Organisation"];
+        var plain = Read("plain", job with { Performer = Party.Nobody, Customer = Party.Nobody, Operator = "", Note = "" });
+        Assert.DoesNotContain(plain, text => people.Contains(text) || text.StartsWith("Unterschrift", StringComparison.Ordinal) || text == "Gelöscht von" || text == "Bearbeitung");
+        Assert.Contains("ThixShred", plain);
+        Assert.Contains("Verlauf", plain);
+        Assert.Contains("GELÖSCHT", plain);
+
+        // a name alone belongs to the erasure, nobody signs
+        var named = Read("named", job with { Performer = Party.Nobody, Customer = Party.Nobody });
+        Assert.Equal(2, named.Count(text => text == "Gelöscht von")); // page one and the record
+        Assert.DoesNotContain(named, people.Contains);
+
+        // only one side: the other is not even a heading
+        var customer = Read("customer", job with { Performer = Party.Nobody });
+        Assert.DoesNotContain("Durchgeführt von", customer);
+        Assert.Contains("Ort, Datum", customer);
+        var performer = Read("performer", job with { Customer = Party.Nobody });
+        Assert.DoesNotContain("Kunde", performer);
+        Assert.Contains("Unterschrift (Anna Berger)", performer);
+
+        // the same holds for the list of a queue
+        using var list = CertificateSheet.Create([.. Enumerable.Repeat(job with { Performer = Party.Nobody, Customer = Party.Nobody }, 2)]);
+        Assert.DoesNotContain(list.Texts, people.Contains);
+
+        Read("bad", SampleData.Jobs().Select(sample => sample.Job).Single(candidate => candidate.State == WipeState.Incomplete) with { Performer = Party.Nobody, Customer = Party.Nobody });
+        Read("itself", SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Firmware }));
+
+        static List<string> Read(string name, WipeJob paper)
+        {
+            using var pages = CertificateSheet.Create([paper]);
+            if (Environment.GetEnvironmentVariable("THIXSHRED_SCREENSHOTS") is { Length: > 0 } folder)
+            {
+                Directory.CreateDirectory(folder);
+                CertificateSheet.Save([paper], Path.Combine(folder, $"certificate-{name}.pdf"));
+                for (var page = 0; page < pages.Count; page++)
+                {
+                    using var picture = pages.Picture(page, 1.4f);
+                    picture.Save(Path.Combine(folder, $"certificate-{name}-{page + 1}.png"));
+                }
+            }
+
+            return [.. pages.Texts];
+        }
     }
 
     [AvaloniaFact]

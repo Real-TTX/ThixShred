@@ -17,44 +17,74 @@ public enum PaperStyle
 }
 
 /// <param name="Share">The part of the width.</param>
-public sealed record PaperColumn(string Header, float Share, PaperStyle Style = PaperStyle.Body);
+/// <param name="Colour">Words of this column that have a colour of their own; null: black. The colour never stands for the word.</param>
+public sealed record PaperColumn(string Header, float Share, PaperStyle Style = PaperStyle.Body, Func<string, SKColor?>? Colour = null);
 
 /// <summary>
 /// A4 pages that fill up from the top: texts, tables, the number of the page at the foot. The same drawing goes into a PDF and onto the screen, so the preview is what comes out of the printer. Black
-/// on white: it is paper.
+/// on white with the accent of ThixShred: it is paper, and it still says everything when it is printed without colours.
 /// </summary>
 public sealed class PaperPages : IDisposable
 {
     internal const float Width = 595.28f;
     internal const float Height = 841.89f;
-    private const float Side = 48;
+    internal const float Side = 48;
     private const float Top = 48;
+
+    /// <summary>Where a page begins below its running head.</summary>
+    private const float TopBelowHead = 62;
     private const float Bottom = 58;
     private const float Gap = 10;
-    private const float Inner = Width - 2 * Side;
+
+    /// <summary>What a table keeps free at its left and right.</summary>
+    private const float Padding = 8;
+
+    /// <summary>The head of a table.</summary>
+    private const float HeadHeight = 20;
+    internal const float Inner = Width - 2 * Side;
+
+    internal static readonly SKColor Accent = SKColor.Parse(App.Accent);
+    internal static readonly SKColor Black = new(28, 27, 26);
+    internal static readonly SKColor Muted = new(100, 97, 94);
+    internal static readonly SKColor Good = new(21, 112, 56);
+    internal static readonly SKColor Watch = new(168, 80, 8);
+    internal static readonly SKColor Bad = new(176, 28, 28);
+    private static readonly SKColor Hairline = new(229, 225, 222);
+
+    /// <summary>The ground of tiles and the heads of tables.</summary>
+    private static readonly SKColor Tint = new(250, 245, 242);
 
     private readonly List<List<Action<SKCanvas>>> _pages = [[]];
     private readonly Dictionary<PaperStyle, SKPaint> _paints;
     private readonly Dictionary<int, SKTypeface?> _others = [];
     private readonly List<SKPaint> _more = [];
     private readonly List<IDisposable> _kept = [];
-    private readonly SKPaint _line = new() { Color = SKColors.LightGray, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
+    private readonly SKPaint _line = new() { Color = Hairline, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
+    private string _head = "";
+    private float _top = Top;
     private float _y = Top;
 
     public PaperPages()
     {
-        var (sans, mono) = OperatingSystem.IsMacOS() ? ("Helvetica", "Menlo") : ("Segoe UI", "Consolas");
-        SKPaint Paint(string family, float size, bool isBold = false, bool isMuted = false) =>
-            new() { Color = isMuted ? SKColors.DimGray : SKColors.Black, IsAntialias = true, TextSize = size, Typeface = SKTypeface.FromFamilyName(family, isBold ? SKFontStyle.Bold : SKFontStyle.Normal) };
+        var (sans, mono) = OperatingSystem.IsMacOS() ? ("Helvetica Neue", "Menlo") : ("Segoe UI", "Consolas");
+        using var strong = new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+        SKPaint Paint(string family, float size, SKColor colour, bool isBold = false) => Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = SKTypeface.FromFamilyName(family, isBold ? strong : SKFontStyle.Normal) });
         _paints = new Dictionary<PaperStyle, SKPaint>
         {
-            [PaperStyle.Title] = Paint(sans, 21, isBold: true),
-            [PaperStyle.Heading] = Paint(sans, 13, isBold: true),
-            [PaperStyle.Strong] = Paint(sans, 9.5f, isBold: true),
-            [PaperStyle.Body] = Paint(sans, 9.5f),
-            [PaperStyle.Small] = Paint(sans, 8.5f, isMuted: true),
-            [PaperStyle.Mono] = Paint(mono, 8.8f),
+            [PaperStyle.Title] = Paint(sans, 21, Black, isBold: true),
+            [PaperStyle.Heading] = Paint(sans, 12, Accent, isBold: true),
+            [PaperStyle.Strong] = Paint(sans, 9.5f, Black, isBold: true),
+            [PaperStyle.Body] = Paint(sans, 9.5f, Black),
+            [PaperStyle.Small] = Paint(sans, 8.5f, Muted),
+            [PaperStyle.Mono] = Paint(mono, 8.8f, Black),
         };
+    }
+
+    /// <summary>Letters stand where the font wants them, not at whole pixels of a screen: else the gaps between them jump, on paper, too.</summary>
+    private static SKPaint Even(SKPaint paint)
+    {
+        (paint.SubpixelText, paint.IsLinearText, paint.HintingLevel) = (true, true, SKPaintHinting.NoHinting);
+        return paint;
     }
 
     public int Count => _pages.Count;
@@ -80,12 +110,17 @@ public sealed class PaperPages : IDisposable
     /// <summary>The next lines begin on a new page when there is less room than this: a heading never stands alone at the foot.</summary>
     public void Need(float height)
     {
-        if (_y + height > Height - Bottom && _y > Top)
+        if (_y + height > Height - Bottom && _y > _top)
         {
-            _pages.Add([]);
-            _y = Top;
+            NewPage();
         }
     }
+
+    /// <summary>What stands small above every page that begins from now on, so that a loose sheet still says where it belongs; empty: nothing.</summary>
+    internal void RunningHead(string text) => _head = text;
+
+    /// <summary>What follows begins at this height of the current page.</summary>
+    internal void MoveTo(float y) => _y = y;
 
     public void Text(string text, PaperStyle style, float after = 4)
     {
@@ -136,52 +171,96 @@ public sealed class PaperPages : IDisposable
         Put(text, x, y, paint);
     }
 
-    /// <summary>One line in the middle of the page.</summary>
-    internal void Centered(string text, float y, float size, bool isBold, SKColor colour)
-    {
-        if (text.Length == 0)
-        {
-            return;
-        }
+    /// <summary>How wide a line is.</summary>
+    internal float WidthOf(string text, float size, bool isBold) => Measure(text, Ink(size, isBold, Black));
 
-        Texts.Add(text);
-        var paint = Ink(size, isBold, colour);
-        while (paint.TextSize > 6 && Parts(text, paint).Sum(part => part.Paint.MeasureText(part.Text)) > Inner)
-        {
-            paint = Ink(paint.TextSize - 0.5f, isBold, colour);
-        }
+    /// <summary>One line around a place.</summary>
+    internal void Around(string text, float x, float y, float size, bool isBold, SKColor colour) => At(text, x - WidthOf(text, size, isBold) / 2, y, size, isBold, colour);
 
-        Put(text, (Width - Parts(text, paint).Sum(part => part.Paint.MeasureText(part.Text))) / 2, y, paint);
-    }
-
-    /// <summary>Lines in the middle of the page, as many as the text needs; returns the base line of the last one.</summary>
-    internal float Paragraph(string text, float y, float width, float size, bool isBold)
-    {
-        Texts.Add(text);
-        var paint = Ink(size, isBold, SKColors.Black);
-        foreach (var line in Wrap(text, paint, width))
-        {
-            Put(line, (Width - Parts(line, paint).Sum(part => part.Paint.MeasureText(part.Text))) / 2, y, paint);
-            y += size * 1.45f;
-        }
-
-        return y - size * 1.45f;
-    }
+    /// <summary>One line that ends at a place.</summary>
+    internal void Until(string text, float right, float y, float size, bool isBold, SKColor colour) => At(text, right - WidthOf(text, size, isBold), y, size, isBold, colour);
 
     /// <summary>A text in a column, as many lines as it needs; returns the base line of the last one.</summary>
-    internal float Block(string text, float x, float y, float width, float size, bool isBold)
+    internal float Block(string text, float x, float y, float width, float size, bool isBold, SKColor? colour = null, float spacing = 1.3f)
     {
         Texts.Add(text);
-        var paint = Ink(size, isBold, SKColors.Black);
+        var paint = Ink(size, isBold, colour ?? Black);
         var last = y;
         foreach (var line in Wrap(text, paint, width))
         {
             Put(line, x, y, paint);
             last = y;
-            y += size * 1.3f;
+            y += size * spacing;
         }
 
         return last;
+    }
+
+    /// <summary>The few numbers that matter, large, side by side; returns where they end.</summary>
+    internal float Tiles(float top, IReadOnlyList<(string Name, string Value)> numbers)
+    {
+        const float height = 46, gap = 8, inside = 12;
+        if (numbers.Count == 0)
+        {
+            return top;
+        }
+
+        var width = (Inner - gap * (numbers.Count - 1)) / numbers.Count;
+        for (var index = 0; index < numbers.Count; index++)
+        {
+            var left = Side + index * (width + gap);
+            Draw(canvas =>
+            {
+                using var ground = new SKPaint { Color = Tint, IsAntialias = true, Style = SKPaintStyle.Fill };
+                canvas.DrawRoundRect(SKRect.Create(left, top, width, height), 7, 7, ground);
+            });
+            At(numbers[index].Name, left + inside, top + 17, 8, isBold: false, Muted, width - 2 * inside);
+            At(numbers[index].Value, left + inside, top + 35, 14, isBold: true, Black, width - 2 * inside);
+        }
+
+        return top + height;
+    }
+
+    /// <summary>The same below what stands on the page.</summary>
+    internal void Tiles(IReadOnlyList<(string Name, string Value)> numbers)
+    {
+        Need(60);
+        _y = Tiles(_y, numbers) + 10;
+    }
+
+    /// <summary>One sentence that nobody should miss: on a ground of its own, with a check mark or an exclamation mark.</summary>
+    internal void Callout(string text, bool isGood)
+    {
+        const float inside = 34;
+        var colour = isGood ? Good : Bad;
+        var lines = Wrap(text, PaperStyle.Strong, Inner - inside - 12).Count();
+        var height = lines * 9.5f * 1.4f + 16;
+        Need(height);
+        var top = _y;
+        Draw(canvas =>
+        {
+            using var ground = new SKPaint { Color = colour.WithAlpha(18), IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var disc = new SKPaint { Color = colour, IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var mark = new SKPaint { Color = SKColors.White, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.6f, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+            canvas.DrawRoundRect(SKRect.Create(Side, top, Inner, height), 7, 7, ground);
+            var (x, y) = (Side + 19, top + 14.6f);
+            canvas.DrawCircle(x, y, 7, disc);
+            if (isGood)
+            {
+                using var check = new SKPath();
+                check.MoveTo(x - 3, y + 0.2f);
+                check.LineTo(x - 0.8f, y + 2.4f);
+                check.LineTo(x + 3.2f, y - 2.2f);
+                canvas.DrawPath(check, mark);
+            }
+            else
+            {
+                canvas.DrawLine(x, y - 3.4f, x, y + 0.6f, mark);
+                canvas.DrawPoint(x, y + 3.4f, mark);
+            }
+        });
+        Block(text, Side + inside, top + 18, Inner - inside - 12, 9.5f, isBold: true, spacing: 1.4f);
+        _y = top + height;
     }
 
     private void Put(string text, float x, float y, SKPaint paint)
@@ -206,30 +285,32 @@ public sealed class PaperPages : IDisposable
             return known;
         }
 
-        var made = new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = face };
+        var made = Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = face });
         _more.Add(made);
         return made;
     }
 
-    /// <summary>Names and values on one line each, in a column; returns the base line of the next one.</summary>
+    /// <summary>Names and values on one line each, in a column with a fine line below each; returns the base line of the next one.</summary>
     internal float Rows(float left, float y, float width, float nameWidth, IEnumerable<(string Name, string Value)> rows)
     {
         foreach (var (name, value) in rows)
         {
-            At(name, left, y, 8.5f, isBold: false, SKColors.DimGray, nameWidth - 6);
-            y = Block(value, left + nameWidth, y, width - nameWidth, 9.5f, isBold: true) + 16;
+            At(name, left, y, 8.5f, isBold: false, Muted, nameWidth - 6);
+            var last = Block(value, left + nameWidth, y, width - nameWidth, 9.5f, isBold: true);
+            Draw(canvas => canvas.DrawLine(left, last + 5.5f, left + width, last + 5.5f, _line));
+            y = last + 18;
         }
 
         return y;
     }
 
-    /// <summary>A barcode over the middle of the page, with what it says below it.</summary>
-    internal void Barcode(string text, float y, float height, float widest)
+    /// <summary>A barcode at the left edge, with what it says below it.</summary>
+    internal void Barcode(string text, float y, float height, float textWidth)
     {
         const float module = 1.05f;
         var modules = Code128.Encode(text);
-        var width = Math.Min(widest, modules.Length * module);
-        var left = (Width - width) / 2;
+        var width = Math.Min(Inner, modules.Length * module);
+        const float left = Side;
         Draw(canvas =>
         {
             // not smoothed: the edges have to be sharp
@@ -251,11 +332,12 @@ public sealed class PaperPages : IDisposable
                 at = end;
             }
         });
-        Centered(text, y + height + 10, 7.5f, isBold: false, SKColors.DimGray);
+        At(text, left, y + height + 11, 7.5f, isBold: false, Muted, textWidth);
     }
 
-    /// <summary>One curve over the progress of a job (0 to 100 %): what is not known is a gap. The average is a dashed line with its name.</summary>
-    internal void Chart(IReadOnlyList<float> points, float height, SKColor colour, float bottom, Func<double, string> label)
+    /// <summary>One curve over the progress of a job (0 to 100 %): what is not known is a gap. The average is a dashed line with its name; given when the mean of the points is not the true one
+    /// (a slow part takes longer than a fast one).</summary>
+    internal void Chart(IReadOnlyList<float> points, float height, SKColor colour, float bottom, Func<double, string> label, double average = 0)
     {
         const float axis = 62;
         var known = points.Where(point => point > 0).ToList();
@@ -271,9 +353,9 @@ public sealed class PaperPages : IDisposable
         var (low, high) = (ticks[0], ticks[^1]);
         float Y(double value) => foot - (float)((value - low) / (high - low)) * height;
         float X(double place) => left + (float)place * (right - left);
-        var muted = Ink(7.5f, isBold: false, SKColors.DimGray);
-        var strong = Ink(8, isBold: true, SKColors.Black);
-        var average = known.Average();
+        var muted = Ink(7.5f, isBold: false, Muted);
+        var strong = Ink(8, isBold: true, Black);
+        average = average > 0 ? Math.Clamp(average, low, high) : known.Average();
         string Tick(double value) => value == 0 ? "0" : label(value);
         foreach (var text in ticks.Select(Tick))
         {
@@ -284,7 +366,7 @@ public sealed class PaperPages : IDisposable
         var averageText = Texts[^1];
         Draw(canvas =>
         {
-            using var grid = new SKPaint { Color = new SKColor(225, 225, 225), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
+            using var grid = new SKPaint { Color = Hairline, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
             using var line = new SKPaint { Color = colour, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
             using var wash = new SKPaint { Color = colour.WithAlpha(24), IsAntialias = true, Style = SKPaintStyle.Fill };
             using var dash = SKPathEffect.CreateDash([5, 3.5f], 0);
@@ -360,26 +442,32 @@ public sealed class PaperPages : IDisposable
     public void NewPage()
     {
         _pages.Add([]);
-        _y = Top;
+        _y = _top = _head.Length > 0 ? TopBelowHead : Top;
+        if (_head.Length > 0)
+        {
+            Put(_head, Side, 36, Ink(8, isBold: false, Muted));
+            Draw(canvas => canvas.DrawLine(Side, 44, Width - Side, 44, _line));
+        }
     }
 
-    /// <summary>Names and values in two columns, without lines.</summary>
+    /// <summary>Names and values in two columns, a fine line below each.</summary>
     public void Facts(IReadOnlyList<(string Name, string Value)> facts)
     {
-        const float nameWidth = 130;
+        const float nameWidth = 150;
         foreach (var (name, value) in facts)
         {
             Texts.AddRange([name, value]);
             var lines = Wrap(value, PaperStyle.Body, Inner - nameWidth).ToList();
-            Need(lines.Count * LineOf(PaperStyle.Body));
-            Draw(name, Side, _y, PaperStyle.Small);
+            Need(lines.Count * LineOf(PaperStyle.Body) + 3);
+            Draw(name, Side, _y + 2.2f, PaperStyle.Small);
             foreach (var line in lines)
             {
-                Draw(line, Side + nameWidth, _y, PaperStyle.Body);
+                Draw(line, Side + nameWidth, _y + 1.4f, PaperStyle.Body);
                 _y += LineOf(PaperStyle.Body);
             }
 
-            _y += 2;
+            _y += 3;
+            Rule();
         }
     }
 
@@ -391,47 +479,48 @@ public sealed class PaperPages : IDisposable
         var y = _y + 50;
         Draw(canvas =>
         {
-            canvas.DrawLine(Side, y, Side + width, y, _line);
-            canvas.DrawLine(Width - Side - width, y, Width - Side, y, _line);
+            using var line = new SKPaint { Color = Muted, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.7f };
+            canvas.DrawLine(Side, y, Side + width, y, line);
+            canvas.DrawLine(Width - Side - width, y, Width - Side, y, line);
         });
-        At(left, Side, y + 13, 8.5f, isBold: false, SKColors.DimGray, width);
-        At(right, Width - Side - width, y + 13, 8.5f, isBold: false, SKColors.DimGray, width);
+        At(left, Side, y + 13, 8.5f, isBold: false, Muted, width);
+        At(right, Width - Side - width, y + 13, 8.5f, isBold: false, Muted, width);
         _y = y + 20;
     }
 
     public void Heading(string text)
     {
-        _y += _y > Top ? 14 : 0;
+        _y += _y > _top ? 14 : 0;
         Need(90);
-        Text(text, PaperStyle.Heading, 5);
+        Text(text, PaperStyle.Heading, 3);
     }
 
     /// <summary>A table; its head stands again on every page, and no row is torn apart.</summary>
     public void Table(IReadOnlyList<PaperColumn> columns, IEnumerable<IReadOnlyList<string>> rows)
     {
-        var room = Inner - Gap * (columns.Count - 1);
+        var room = Inner - 2 * Padding - Gap * (columns.Count - 1);
         var total = columns.Sum(column => column.Share);
         var widths = columns.Select(column => room * column.Share / total).ToList();
-        Need(LineOf(PaperStyle.Small) + 3 * LineOf(PaperStyle.Body));
+        Need(HeadHeight + 3 * LineOf(PaperStyle.Body));
         Head();
         foreach (var row in rows)
         {
             Texts.AddRange(row);
             var cells = row.Select((cell, index) => Wrap(cell, columns[index].Style, widths[index]).ToList()).ToList();
             var height = cells.Select((lines, index) => lines.Count * LineOf(columns[index].Style)).DefaultIfEmpty().Max() + 7;
-            if (_y + height > Height - Bottom && _y > Top)
+            if (_y + height > Height - Bottom && _y > _top)
             {
-                _pages.Add([]);
-                _y = Top;
+                NewPage();
                 Head();
             }
 
-            var x = Side;
+            var x = Side + Padding;
             for (var index = 0; index < cells.Count; index++)
             {
+                var colour = columns[index].Colour?.Invoke(row[index]);
                 for (var line = 0; line < cells[index].Count; line++)
                 {
-                    Draw(cells[index][line], x, _y + 3 + line * LineOf(columns[index].Style), columns[index].Style);
+                    Draw(cells[index][line], x, _y + 3 + line * LineOf(columns[index].Style), columns[index].Style, colour);
                 }
 
                 x += widths[index] + Gap;
@@ -445,15 +534,19 @@ public sealed class PaperPages : IDisposable
 
         void Head()
         {
-            var x = Side;
+            var (x, top) = (Side + Padding, _y);
+            Draw(canvas =>
+            {
+                using var ground = new SKPaint { Color = Tint, IsAntialias = true, Style = SKPaintStyle.Fill };
+                canvas.DrawRoundRect(SKRect.Create(Side, top, Inner, HeadHeight), 5, 5, ground);
+            });
             for (var index = 0; index < columns.Count; index++)
             {
-                Draw(columns[index].Header, x, _y, PaperStyle.Small);
+                Draw(columns[index].Header, x, top + 4.5f, PaperStyle.Small);
                 x += widths[index] + Gap;
             }
 
-            _y += LineOf(PaperStyle.Small) + 2;
-            Rule();
+            _y += HeadHeight + 1;
         }
     }
 
@@ -495,9 +588,9 @@ public sealed class PaperPages : IDisposable
         _pages[^1].Add(canvas => canvas.DrawLine(Side, y, Width - Side, y, _line));
     }
 
-    private void Draw(string line, float x, float y, PaperStyle style)
+    private void Draw(string line, float x, float y, PaperStyle style, SKColor? colour = null)
     {
-        var paint = _paints[style];
+        var paint = colour is { } other ? Ink(_paints[style].TextSize, style is PaperStyle.Strong, other) : _paints[style];
         var parts = Parts(line, paint).ToList();
         _pages[^1].Add(canvas =>
         {

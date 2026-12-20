@@ -132,7 +132,7 @@ internal static class SampleData
                 var isBad = device.Number == DefectiveNumber - 1;
                 samples.Add((job with
                 {
-                    CertificatePath = @"C:\Users\Anna\Documents\" + $"{T("Löschzertifikate", "Certificates of erasure")}\\{device.Serial}.pdf",
+                    CertificatePath = $@"C:\Users\Anna\Documents\{AppInfo.ProductName}\{device.Serial}.pdf",
                     State = isBad ? WipeState.Incomplete : WipeState.Erased, Finished = now.AddHours(-hours), Started = now.AddHours(-hours).AddSeconds(-(bytes > 0 ? bytes / average : 74)),
                     Fraction = 1, Processed = bytes, ActiveSeconds = bytes > 0 ? bytes / average : 74, Compared = bytes > 0 ? device.Size / 10 : 8_192_000, Curve = CurveOf(device, speed, 1), Heat = HeatOf(device),
                     Phase = WipePhase.Verify, Unwritten = isBad ? [new ByteRange(1_873_741_824, 24_576), new ByteRange(2_147_614_720, 4096)] : [], HealthAfter = HealthOf(device.Id, bytes > 0 ? bytes / average / 3600 : 0),

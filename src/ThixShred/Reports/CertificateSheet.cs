@@ -8,35 +8,37 @@ namespace ThixShred.Reports;
 internal sealed record CertificateLook(string? LogoPath = null);
 
 /// <summary>
-/// The papers of an erased disk. Page one is the certificate: framed, with the number, the disk, the method, what was reached, a seal and a line to sign. Page two is the record behind it, with the fields
-/// NIST SP 800-88 Rev. 2 asks for in its sample (appendix C), every pass, and the SMART values before and after. A disk that was not erased gets no certificate: the same page says so at the top, in
-/// words and without a seal. Several disks begin with a list of all.
+/// The papers of an erased disk. Page one is the certificate: the statement with its seal, the numbers of the erasure, the disk and the method, and – only when an organization or a customer is given –
+/// who erased for whom, with a line to sign. Without both it keeps to the erasure itself and shows its course instead. Then comes the record behind it, with the fields NIST SP 800-88 Rev. 2 asks for in
+/// its sample (appendix C), every pass, and the SMART values before and after. A disk that was not erased gets no certificate: the same page says so at the top, in words, in grey and without a seal.
+/// Several disks begin with a list of all.
 /// </summary>
 internal static class CertificateSheet
 {
     private const int MaximumRanges = 12;
 
     // page one, in points
-    private const float Center = PaperPages.Width / 2;
-    private const float FrameInset = 26;
+    private const float Left = PaperPages.Side;
+    private const float Right = PaperPages.Width - PaperPages.Side;
+    private const float HeadTop = 40;
+    private const float PanelTop = 92;
+    private const float PanelInside = 24;
+    private const float SealRadius = 47;
+    private const float ColumnGap = 26;
+    private const float ColumnWidth = (PaperPages.Inner - ColumnGap) / 2;
+    private const float NameWidth = 76;
 
-    /// <summary>The number of the page stands below the frame.</summary>
-    private const float FootRoom = 26;
-    private const float PartiesTop = 278;
-    private const float NameWidth = 78;
-
-    /// <summary>Below this line begins the seal.</summary>
-    private const float BodyEnd = 566;
+    /// <summary>Above this line ends what is variable: below it somebody signs.</summary>
+    private const float BodyEnd = 628;
+    private const float SignatureTop = 670;
+    private const float CodeTop = 716;
 
     /// <summary>How long a text on page one may be, tried one after the other.</summary>
     private static readonly int[] LongestTexts = [80, 48, 24];
-    private const float FactsLeft = 74;
-    private const float FactsMiddle = Center + 12;
-    private const float ColumnWidth = Center - FactsLeft - 18;
-    private const float SignatureTop = 668;
 
-    private static readonly SKColor Accent = SKColor.Parse(App.Accent);
-    private static readonly SKColor Grey = new(95, 95, 95);
+    private static readonly SKColor Accent = PaperPages.Accent;
+    private static readonly SKColor DarkAccent = new(118, 36, 12);
+    private static readonly SKColor Grey = PaperPages.Muted;
 
     public static string Title => T("Löschzertifikat", "Certificate of erasure");
 
@@ -71,10 +73,12 @@ internal static class CertificateSheet
         {
             if (index > 0 || jobs.Count > 1)
             {
+                pages.RunningHead("");
                 pages.NewPage();
             }
 
             AddCertificate(pages, jobs[index], look ?? new CertificateLook());
+            pages.RunningHead(Subject(jobs[index]));
             pages.NewPage();
             AddRecord(pages, jobs[index]);
             AddCurves(pages, jobs[index]);
@@ -123,19 +127,29 @@ internal static class CertificateSheet
         pages.Text(T("Übersicht der gelöschten Platten", "List of the erased disks"), PaperStyle.Title, 6);
         pages.Text(erased == jobs.Count
             ? F("{0}, alle gelöscht, zusammen {1}.", "{0}, all erased, {1} in total.", Texts.Disks(jobs.Count), Texts.DiskSize(jobs.Sum(job => job.Size)))
-            : F("{0}, davon {1} gelöscht und {2} nicht gelöscht.", "{0}, {1} of them erased and {2} not erased.", Texts.Disks(jobs.Count), erased, jobs.Count - erased), PaperStyle.Body, 8);
+            : F("{0}, davon {1} gelöscht und {2} nicht gelöscht.", "{0}, {1} of them erased and {2} not erased.", Texts.Disks(jobs.Count), erased, jobs.Count - erased), PaperStyle.Body, 10);
+        pages.Tiles([
+            (T("Platten", "Disks"), Ui.FormatCount(jobs.Count)), (T("Gelöscht", "Erased"), Ui.FormatCount(erased)), (T("Nicht gelöscht", "Not erased"), Ui.FormatCount(jobs.Count - erased)),
+            (T("Gelöschte Menge", "Amount erased"), Texts.DiskSize(jobs.Where(job => job.State == WipeState.Erased).Sum(job => job.Size))),
+        ]);
         var (performers, customers, operators) = (Same(jobs.Select(job => OnOneLine(job.Performer))), Same(jobs.Select(job => OnOneLine(job.Customer))), Same(jobs.Select(job => job.Operator)));
         pages.Facts([.. new[] { (T("Durchgeführt von", "Performed by"), performers), (T("Kunde", "Customer"), customers), (T("Gelöscht von", "Erased by"), operators), (T("Computer", "Computer"), Same(jobs.Select(job => job.Computer))) }.Where(fact => fact.Item2.Length > 0)]);
-        pages.Space(8);
+        pages.Space(12);
+        var colours = jobs.GroupBy(Texts.Result).ToDictionary(same => same.Key, same => same.First() is { State: WipeState.Erased } job ? job.HiddenBytes > 0 ? PaperPages.Watch : PaperPages.Good : PaperPages.Bad);
         pages.Table(
             [
-                new PaperColumn(T("Zertifikat", "Certificate"), 31, PaperStyle.Mono), new PaperColumn(T("Platte und Seriennummer", "Disk and serial number"), 33), new PaperColumn(T("Größe", "Size"), 11),
-                new PaperColumn(T("Ergebnis", "Result"), 21, PaperStyle.Strong), new PaperColumn(T("Verfahren", "Method"), 22), new PaperColumn(T("Fertig", "Finished"), 16),
+                new PaperColumn(T("Zertifikat", "Certificate"), 31, PaperStyle.Mono), new PaperColumn(T("Platte und Seriennummer", "Disk and serial number"), 32), new PaperColumn(T("Größe", "Size"), 11),
+                new PaperColumn(T("Ergebnis", "Result"), 19, PaperStyle.Strong, text => colours[text]), new PaperColumn(T("Verfahren", "Method"), 24), new PaperColumn(T("Fertig", "Finished"), 16),
             ],
             jobs.Select(job => (IReadOnlyList<string>)
             [
                 job.State == WipeState.Erased ? job.CertificateNumber : "–", $"{Texts.Name(job.Model)}\n{Dash(job.Serial)}", Texts.DiskSize(job.Size), Texts.Result(job), Texts.Method(job.Method), job.Finished is { } finished ? Date(finished) : "–",
             ]));
+        if (performers.Length == 0 && customers.Length == 0)
+        {
+            return; // nobody signs for anybody
+        }
+
         pages.Signature(T("Ort, Datum", "Place, date"), operators.Length > 0 && !operators.Contains('\n', StringComparison.Ordinal) ? F("Unterschrift ({0})", "Signature ({0})", operators) : T("Unterschrift", "Signature"));
     }
 
@@ -146,74 +160,88 @@ internal static class CertificateSheet
 
     private static void AddCertificate(PaperPages pages, WipeJob job, CertificateLook look)
     {
-        var isErased = job.State == WipeState.Erased;
-        var colour = isErased ? Accent : Grey;
-        pages.Draw(canvas =>
-        {
-            using var thick = Line(colour, 2.4f);
-            using var thin = Line(colour, 0.7f);
-            canvas.DrawRoundRect(SKRect.Create(FrameInset, FrameInset, PaperPages.Width - 2 * FrameInset, PaperPages.Height - 2 * FrameInset - FootRoom), 10, 10, thick);
-            canvas.DrawRoundRect(SKRect.Create(FrameInset + 6, FrameInset + 6, PaperPages.Width - 2 * FrameInset - 12, PaperPages.Height - 2 * FrameInset - FootRoom - 12), 6, 6, thin);
-        });
-        AddLogo(pages, look);
-        pages.Centered(job.Performer.Name, 124, 14, isBold: true, SKColors.Black);
-        pages.Centered(TitleOf(job), 164, 31, isBold: true, colour);
-        if (isErased)
-        {
-            pages.Centered(F("Nr. {0}", "No. {0}", job.CertificateNumber), 184, 10.5f, isBold: false, Grey);
-        }
+        AddHead(pages, job, look);
+        var top = pages.Tiles(AddPanel(pages, job) + 12, Numbers(job)) + 28;
+        var isBetweenParties = !job.Performer.IsEmpty || !job.Customer.IsEmpty;
 
-        var day = (job.Finished ?? AppClock.UtcNow).ToLocalTime().ToString(IsGerman ? "d.\u00a0MMMM\u00a0yyyy" : "MMMM\u00a0d,\u00a0yyyy", Culture);
-        var statement = !isErased ? T("Dieser Datenträger ist NICHT sicher gelöscht.", "This medium is NOT securely erased.") + "\n" + Texts.Outcome(job)
-            : job.Method == WipeMethodId.Firmware
-                ? F("Hiermit wird bestätigt, dass sich der unten genannte Datenträger am {0} vollständig selbst gelöscht hat, auch in seinen Reservebereichen.", "This is to certify that the medium named below completely erased itself on {0}, including its spare areas.", day)
-                : F("Hiermit wird bestätigt, dass alle ansprechbaren Bereiche des unten genannten Datenträgers am {0} überschrieben wurden. {1}", "This is to certify that every addressable area of the medium named below was overwritten on {0}. {1}", day, Proof(job));
-        if (isErased && job.HiddenBytes > 0)
-        {
-            statement += "\n" + F("Ausgenommen sind {0}, die die Platte verbirgt (HPA/DCO): Sie wurden NICHT gelöscht.", "Excepted are {0} that the disk hides (HPA/DCO): they were NOT erased.", Texts.DiskSize(job.HiddenBytes));
-        }
-
-        var partiesTop = Math.Max(PartiesTop, pages.Paragraph(statement.Trim(), 210, 430, 11.5f, isBold: !isErased) + 30);
-
-        // long names and addresses are cut here before they reach the seal; the record on the next page has them whole
+        // long names and addresses are cut here before they reach the signature; the record on the next page has them whole
         var longest = LongestTexts.First(limit => limit == LongestTexts[^1] || pages.Try(() => Body(limit)) <= BodyEnd);
-        Body(longest);
-        if (isErased)
+        var end = Body(longest);
+        if (isBetweenParties)
         {
-            AddSeal(pages, job);
+            AddSignature(pages, job);
+        }
+        else if (HasCurve(job) && CodeTop - end > 160)
+        {
+            // the certificate keeps to the erasure: its course stands where others sign
+            Section(pages, Left, end, PaperPages.Inner, T("Verlauf", "Course"), Colour(job));
+            pages.MoveTo(end + 18);
+            pages.Chart(job.Curve, Math.Min(180, CodeTop - end - 62), Colour(job), 0, Texts.Speed, job.AverageSpeed);
         }
 
-        pages.Draw(canvas =>
-        {
-            using var line = Line(SKColors.DarkGray, 0.8f);
-            canvas.DrawLine(FactsLeft, SignatureTop, FactsLeft + 190, SignatureTop, line);
-            canvas.DrawLine(PaperPages.Width - FactsLeft - 190, SignatureTop, PaperPages.Width - FactsLeft, SignatureTop, line);
-        });
-        pages.At(T("Ort, Datum", "Place, date"), FactsLeft, SignatureTop + 13, 8.5f, isBold: false, Grey);
-        pages.At(job.Operator.Length > 0 ? F("Unterschrift ({0})", "Signature ({0})", job.Operator) : T("Unterschrift", "Signature"), PaperPages.Width - FactsLeft - 190, SignatureTop + 13, 8.5f, isBold: false, Grey, 190);
-        pages.Barcode(string.Join(':', new[] { job.Model, job.Serial }.Where(part => part.Length > 0)), 708, 26, 430);
-        pages.Centered(T("Auf den nächsten Seiten: technisches Protokoll, Verlauf, SMART-Werte", "On the next pages: technical record, course, SMART values"), 764, 8, isBold: false, Grey);
+        pages.Barcode(string.Join(':', new[] { job.Model, job.Serial }.Where(part => part.Length > 0)), CodeTop, 26, 220);
+        pages.Until(T("Auf den nächsten Seiten: technisches Protokoll, Verlauf, SMART-Werte", "On the next pages: technical record, course, SMART values"), Right, CodeTop + 37, 7.5f, isBold: false, Grey);
 
         float Body(int limit)
         {
             string Short(string text) => text.Length <= limit ? text : text[..(limit - 1)].TrimEnd() + "…";
-            (string Name, string Value)[] Lines(Party party) =>
-                [(T("Name", "Name"), Short(party.Name)), (T("Adresse", "Address"), Short(party.Address)), (T("Kontakt", "Contact"), Short(party.Contact)), (T("Telefon", "Phone"), Short(party.Phone))];
-            var parties = Math.Max(Column(pages, FactsLeft, partiesTop, T("Durchgeführt von", "Performed by"), colour, Lines(job.Performer)), Column(pages, FactsMiddle, partiesTop, T("Kunde", "Customer"), colour, Lines(job.Customer)));
-            var top = Math.Max(parties + 14, partiesTop);
-            return Math.Max(
-                Column(pages, FactsLeft, top, T("Datenträger", "Medium"), colour,
+            const float second = Left + ColumnWidth + ColumnGap;
+            var facts = Math.Max(
+                Column(pages, Left, top, T("Datenträger", "Medium"), Colour(job),
                     (T("Modell", "Model"), Texts.Name(job.Model)), (T("Seriennummer", "Serial number"), Dash(job.Serial)), (T("Größe", "Size"), Texts.DiskSize(job.Size)), (T("Art", "Kind"), Texts.Kind(job.Bus, job.IsSolidState)),
                     (T("Notiz", "Note"), Short(job.Note))),
-                Column(pages, FactsMiddle, top, T("Löschung", "Erasure"), colour,
+                Column(pages, second, top, T("Löschung", "Erasure"), Colour(job),
                     (T("Ergebnis", "Result"), Texts.Result(job)), (T("Verfahren", "Technique"), Texts.Method(job.Method)), (T("Stufe", "Level"), Level(job)), (T("Prüfung", "Verification"), ShortVerification(job)),
-                    (T("Beginn", "Start"), job.Started is { } started ? Date(started) : "–"), (T("Ende", "End"), job.Finished is { } finished ? Date(finished) : "–")));
+                    (T("Beginn", "Start"), job.Started is { } started ? Date(started) : "–"), (T("Ende", "End"), job.Finished is { } finished ? Date(finished) : "–"),
+                    (T("Gelöscht von", "Erased by"), isBetweenParties ? "" : Short(job.Operator)))) + 14;
+            if (!isBetweenParties)
+            {
+                return facts;
+            }
+
+            // a single one stands at the left
+            var performer = AddParty(pages, Left, facts, T("Durchgeführt von", "Performed by"), job.Performer, Short, Colour(job));
+            var customer = AddParty(pages, job.Performer.IsEmpty ? Left : second, facts, T("Kunde", "Customer"), job.Customer, Short, Colour(job));
+            return Math.Max(performer, customer);
         }
     }
 
-    private static void AddLogo(PaperPages pages, CertificateLook look)
+    private static SKColor Colour(WipeJob job) => job.State == WipeState.Erased ? Accent : Grey;
+
+    /// <summary>The numbers of the erasure; what nobody measured is left out.</summary>
+    private static List<(string Name, string Value)> Numbers(WipeJob job) =>
+    [
+        .. new[]
+        {
+            (T("Durchgänge", "Passes"), job.Method == WipeMethodId.Firmware ? "" : F("{0} von {1}", "{0} of {1}", job.Passes.Count(pass => pass.Phase != WipePhase.Verify), Math.Max(1, job.PassCount))),
+            (T("Zurückgelesen", "Read back"), job.Compared == 0 ? "" : job.Method == WipeMethodId.Firmware ? F("{0} Stellen", "{0} places", Ui.FormatCount(job.Compared / 4096)) : Texts.DiskSize(job.Compared)),
+            (T("Dauer", "Duration"), job.ActiveSeconds > 0 ? Texts.Duration(job.ActiveSeconds) : ""),
+            (T("Tempo im Schnitt", "Average speed"), job.AverageSpeed > 0 ? Texts.Speed(job.AverageSpeed) : ""),
+        }.Where(number => number.Item2.Length > 0),
+    ];
+
+    /// <summary>The logo, beside it who erases (nobody given: ThixShred), at the right the number.</summary>
+    private static void AddHead(PaperPages pages, WipeJob job, CertificateLook look)
     {
-        const float height = 46, widest = 190, top = 54;
+        var logo = AddLogo(pages, look);
+        var number = job.State == WipeState.Erased ? F("Nr. {0}", "No. {0}", job.CertificateNumber) : "";
+        pages.Until(number, Right, HeadTop + 22, 9.5f, isBold: false, Grey);
+        var name = job.Performer.Name.Length > 0 ? job.Performer.Name : look.LogoPath is null ? "ThixShred" : "";
+        var (left, room) = (Left + logo + 11, PaperPages.Inner - logo - 11 - (number.Length > 0 ? pages.WidthOf(number, 9.5f, isBold: false) + 20 : 0));
+        if (pages.WidthOf(name, 14, isBold: true) <= room)
+        {
+            pages.At(name, left, HeadTop + 23, 14, isBold: true, PaperPages.Black);
+        }
+        else
+        {
+            pages.Block(name, left, HeadTop + 15, room, 10.5f, isBold: true);
+        }
+    }
+
+    /// <summary>Draws the logo and returns how wide it is.</summary>
+    private static float AddLogo(PaperPages pages, CertificateLook look)
+    {
+        const float height = 36, widest = 170;
         var picture = look.LogoPath is { } path && File.Exists(path) ? SKBitmap.Decode(path) : null;
         if (picture is null)
         {
@@ -223,7 +251,7 @@ internal static class CertificateSheet
 
         if (picture is null || picture.Width < 1 || picture.Height < 1)
         {
-            return;
+            return 0;
         }
 
         pages.Keep(picture);
@@ -232,7 +260,75 @@ internal static class CertificateSheet
         pages.Draw(canvas =>
         {
             using var paint = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true };
-            canvas.DrawBitmap(picture, SKRect.Create(Center - width / 2, top + (height - tall) / 2, width, tall), paint);
+            canvas.DrawBitmap(picture, SKRect.Create(Left, HeadTop + (height - tall) / 2, width, tall), paint);
+        });
+        return width;
+    }
+
+    /// <summary>The title and the statement on a ground of their own, with the seal; grey and without a seal for a disk that is not erased. Returns where it ends.</summary>
+    private static float AddPanel(PaperPages pages, WipeJob job)
+    {
+        var isErased = job.State == WipeState.Erased;
+        var day = (job.Finished ?? AppClock.UtcNow).ToLocalTime().ToString(IsGerman ? "d.\u00a0MMMM\u00a0yyyy" : "MMMM\u00a0d,\u00a0yyyy", Culture);
+        var statement = !isErased ? T("Dieser Datenträger ist NICHT sicher gelöscht.", "This medium is NOT securely erased.") + "\n" + Texts.Outcome(job)
+            : job.Method == WipeMethodId.Firmware
+                ? F("Hiermit wird bestätigt, dass sich der unten genannte Datenträger am {0} vollständig selbst gelöscht hat, auch in seinen Reservebereichen.", "This is to certify that the medium named below completely erased itself on {0}, including its spare areas.", day)
+                : F("Hiermit wird bestätigt, dass alle ansprechbaren Bereiche des unten genannten Datenträgers am {0} überschrieben wurden. {1}", "This is to certify that every addressable area of the medium named below was overwritten on {0}. {1}", day, Proof(job));
+        var exception = isErased && job.HiddenBytes > 0
+            ? F("Ausgenommen sind {0}, die die Platte verbirgt (HPA/DCO): Sie wurden NICHT gelöscht.", "Excepted are {0} that the disk hides (HPA/DCO): they were NOT erased.", Texts.DiskSize(job.HiddenBytes))
+            : "";
+        var width = PaperPages.Inner - 2 * PanelInside - (isErased ? 2 * SealRadius + 26 : 0);
+        var height = Math.Max(isErased ? 2 * SealRadius + 44 : 0, pages.Try(Words) + 24 - PanelTop);
+        var seal = new SKPoint(Right - PanelInside - SealRadius, PanelTop + height / 2);
+        pages.Draw(canvas =>
+        {
+            var area = SKRect.Create(Left, PanelTop, PaperPages.Inner, height);
+            using var shade = SKShader.CreateLinearGradient(new SKPoint(area.Left, area.Top), new SKPoint(area.Right, area.Bottom), isErased ? [Accent, DarkAccent] : [new SKColor(96, 94, 92), new SKColor(62, 60, 58)], SKShaderTileMode.Clamp);
+            using var ground = new SKPaint { Shader = shade, IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var shape = new SKRoundRect(area, 12, 12);
+            canvas.DrawRoundRect(shape, ground);
+            if (!isErased)
+            {
+                return;
+            }
+
+            // fine lines around the seal, as on a share or a banknote
+            using var fine = Line(SKColors.White.WithAlpha(30), 0.5f);
+            canvas.Save();
+            canvas.ClipRoundRect(shape, antialias: true);
+            canvas.Translate(seal.X, seal.Y);
+            for (var turn = 0; turn < 30; turn++)
+            {
+                canvas.RotateDegrees(6);
+                canvas.DrawOval(0, 0, 168, 74, fine);
+            }
+
+            canvas.Restore();
+        });
+        Words();
+        if (isErased)
+        {
+            AddSeal(pages, job, seal);
+        }
+
+        return PanelTop + height;
+
+        float Words()
+        {
+            pages.At(TitleOf(job), Left + PanelInside, PanelTop + 48, 29, isBold: true, SKColors.White, width);
+            var end = pages.Block(statement, Left + PanelInside, PanelTop + 74, width, 10.5f, isBold: !isErased, SKColors.White, 1.45f);
+            return exception.Length == 0 ? end : pages.Block(exception, Left + PanelInside, end + 19, width, 10.5f, isBold: true, SKColors.White, 1.45f);
+        }
+    }
+
+    /// <summary>A heading with a line below it.</summary>
+    private static void Section(PaperPages pages, float left, float top, float width, string heading, SKColor colour)
+    {
+        pages.At(heading, left, top, 11.5f, isBold: true, colour);
+        pages.Draw(canvas =>
+        {
+            using var line = Line(colour, 0.9f);
+            canvas.DrawLine(left, top + 7, left + width, top + 7, line);
         });
     }
 
@@ -245,44 +341,70 @@ internal static class CertificateSheet
             return 0;
         }
 
-        pages.At(heading, left, top, 12, isBold: true, colour);
-        pages.Draw(canvas =>
-        {
-            using var line = Line(colour, 0.7f);
-            canvas.DrawLine(left, top + 6, left + ColumnWidth, top + 6, line);
-        });
+        Section(pages, left, top, ColumnWidth, heading, colour);
         return pages.Rows(left, top + 22, ColumnWidth, NameWidth, known);
     }
 
-    /// <summary>A round seal with a check mark: two rings, the word, and what was reached.</summary>
-    private static void AddSeal(PaperPages pages, WipeJob job)
+    /// <summary>One side as in a letter: the name, then address, contact and phone. Nobody given: nothing.</summary>
+    private static float AddParty(PaperPages pages, float left, float top, string heading, Party party, Func<string, string> shorten, SKColor colour)
     {
-        const float radius = 42, y = 596;
+        if (party.IsEmpty)
+        {
+            return 0;
+        }
+
+        Section(pages, left, top, ColumnWidth, heading, colour);
+        var y = top + 8;
+        foreach (var (text, isName) in new[] { (party.Name, true), (party.Address, false), (party.Contact, false), (party.Phone, false) }.Where(line => line.Item1.Length > 0))
+        {
+            y = pages.Block(shorten(text), left, y + 14.5f, ColumnWidth, isName ? 10.5f : 9.5f, isName);
+        }
+
+        return y;
+    }
+
+    private static void AddSignature(PaperPages pages, WipeJob job)
+    {
+        const float second = Left + ColumnWidth + ColumnGap;
         pages.Draw(canvas =>
         {
-            using var outer = Line(Accent, 2.6f);
-            using var inner = Line(Accent, 0.8f);
-            using var mark = Line(Accent, 5.5f);
+            using var line = Line(Grey, 0.7f);
+            canvas.DrawLine(Left, SignatureTop, Left + ColumnWidth, SignatureTop, line);
+            canvas.DrawLine(second, SignatureTop, Right, SignatureTop, line);
+        });
+        pages.At(T("Ort, Datum", "Place, date"), Left, SignatureTop + 13, 8.5f, isBold: false, Grey);
+        pages.At(job.Operator.Length > 0 ? F("Unterschrift ({0})", "Signature ({0})", job.Operator) : T("Unterschrift", "Signature"), second, SignatureTop + 13, 8.5f, isBold: false, Grey, ColumnWidth);
+    }
+
+    /// <summary>A round seal with a check mark: two rings, the word, and what was reached.</summary>
+    private static void AddSeal(PaperPages pages, WipeJob job, SKPoint place)
+    {
+        var (x, y) = (place.X, place.Y);
+        pages.Draw(canvas =>
+        {
+            using var ground = new SKPaint { Color = SKColors.White, IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var inner = Line(Accent, 0.9f);
+            using var mark = Line(Accent, 6);
             mark.StrokeCap = SKStrokeCap.Round;
             mark.StrokeJoin = SKStrokeJoin.Round;
-            canvas.DrawCircle(Center, y, radius, outer);
-            canvas.DrawCircle(Center, y, radius - 5, inner);
+            canvas.DrawCircle(x, y, SealRadius, ground);
+            canvas.DrawCircle(x, y, SealRadius - 5, inner);
             if (job.HiddenBytes > 0)
             {
                 // something is left out: an exclamation mark, not a check mark
-                canvas.DrawLine(Center, y - 27, Center, y - 13, mark);
-                canvas.DrawPoint(Center, y - 3, mark);
+                canvas.DrawLine(x, y - 27, x, y - 13, mark);
+                canvas.DrawPoint(x, y - 3, mark);
                 return;
             }
 
             using var check = new SKPath();
-            check.MoveTo(Center - 15, y - 12);
-            check.LineTo(Center - 4, y - 1);
-            check.LineTo(Center + 17, y - 23);
+            check.MoveTo(x - 16, y - 12);
+            check.LineTo(x - 4, y);
+            check.LineTo(x + 18, y - 24);
             canvas.DrawPath(check, mark);
         });
-        pages.Centered(job.HiddenBytes > 0 ? T("EINGESCHRÄNKT", "WITH LIMITS") : T("GELÖSCHT", "ERASED"), y + 16, job.HiddenBytes > 0 ? 7.2f : 9.5f, isBold: true, Accent);
-        pages.Centered(job.HiddenBytes > 0 ? T("sichtbarer Teil", "visible part") : job.Method == WipeMethodId.Firmware ? "NIST Purge" : "NIST Clear", y + 27, job.HiddenBytes > 0 ? 6.6f : 7.5f, isBold: false, Accent);
+        pages.Around(job.HiddenBytes > 0 ? T("EINGESCHRÄNKT", "WITH LIMITS") : T("GELÖSCHT", "ERASED"), x, y + 18, job.HiddenBytes > 0 ? 8 : 11, isBold: true, Accent);
+        pages.Around(job.HiddenBytes > 0 ? T("sichtbarer Teil", "visible part") : job.Method == WipeMethodId.Firmware ? "NIST Purge" : "NIST Clear", x, y + 29, job.HiddenBytes > 0 ? 7 : 8, isBold: false, Accent);
     }
 
     private static SKPaint Line(SKColor colour, float width) => new() { Color = colour, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width };
@@ -298,9 +420,8 @@ internal static class CertificateSheet
 
     private static void AddRecord(PaperPages pages, WipeJob job)
     {
-        pages.Text(T("Technisches Protokoll", "Technical record"), PaperStyle.Title, 4);
-        pages.Text(string.Join(" · ", new[] { job.State == WipeState.Erased ? F("Zertifikat {0}", "Certificate {0}", job.CertificateNumber) : "", Texts.Name(job.Model), Dash(job.Serial) }.Where(part => part.Length > 0)), PaperStyle.Small, 2);
-        pages.Text(job.State == WipeState.Erased ? Texts.Outcome(job) : T("Diese Platte ist NICHT sicher gelöscht.", "This disk is NOT securely erased.") + " " + Texts.Outcome(job), PaperStyle.Strong, 4);
+        pages.Text(T("Technisches Protokoll", "Technical record"), PaperStyle.Title, 8);
+        pages.Callout(job.State == WipeState.Erased ? Texts.Outcome(job) : T("Diese Platte ist NICHT sicher gelöscht.", "This disk is NOT securely erased.") + " " + Texts.Outcome(job), isGood: job.State == WipeState.Erased && job.HiddenBytes == 0);
 
         Facts(pages, T("Datenträger", "Medium"),
             (T("Modell", "Model"), Texts.Name(job.Model)), (T("Seriennummer", "Serial number"), Dash(job.Serial)), (T("Anschluss und Art", "Connection and kind"), Texts.Kind(job.Bus, job.IsSolidState)),
@@ -342,20 +463,22 @@ internal static class CertificateSheet
         Facts(pages, T("Bearbeitung", "Handling"), (T("Gelöscht von", "Erased by"), job.Operator), (T("Organisation", "Organization"), OnOneLine(job.Performer)), (T("Kunde", "Customer"), OnOneLine(job.Customer)), (T("Notiz", "Note"), job.Note));
     }
 
+    /// <summary>Not a disk that erases itself, nor one that was done at once.</summary>
+    private static bool HasCurve(WipeJob job) => job.Curve.Count(point => point > 0) >= 8;
+
     /// <summary>How fast and how warm the disk was on its way: a drop of the speed at one place is often the first sign of a bad surface.</summary>
     private static void AddCurves(PaperPages pages, WipeJob job)
     {
-        if (job.Curve.Count(point => point > 0) < 8)
+        if (!HasCurve(job))
         {
-            return; // a disk that erases itself, or one that was done at once
+            return;
         }
 
         pages.NewPage();
         pages.Text(T("Tempo und Temperatur", "Speed and temperature"), PaperStyle.Title, 4);
-        pages.Text(Subject(job), PaperStyle.Small, 8);
         pages.Heading(T("Tempo über den Fortschritt", "Speed over the progress"));
         pages.Text(Range(job.Curve, Texts.Speed), PaperStyle.Body, 10);
-        pages.Chart(job.Curve, 210, Accent, 0, Texts.Speed);
+        pages.Chart(job.Curve, 210, Accent, 0, Texts.Speed, job.AverageSpeed);
         if (job.Heat.Count(point => point > 0) >= 8)
         {
             var coolest = job.Heat.Where(point => point > 0).Min();
@@ -390,10 +513,11 @@ internal static class CertificateSheet
 
         pages.NewPage();
         pages.Text(T("SMART-Werte vorher und nachher", "SMART values before and after"), PaperStyle.Title, 4);
-        pages.Text(Subject(job) + (known.Source == SmartSource.None ? "" : " · " + SmartTexts.Source(known.Source)), PaperStyle.Small, 8);
+        pages.Text(known.Source == SmartSource.None ? "" : SmartTexts.Source(known.Source), PaperStyle.Small, 8);
         string Verdict(HealthReport? health) => health is null || health.Verdict == DiskHealth.Unknown ? "–" : Texts.Health(health.Verdict);
         string Value(HealthReport? health, int id) => health?.Values.FirstOrDefault(value => value.Id == id) is { } value ? SmartTexts.Raw(value) : "–";
         string Mark(int? mark) => mark is { } number ? number.ToString(Culture) : "–";
+        SKColor? Ink(string word) => word == Texts.Health(DiskHealth.Good) ? PaperPages.Good : word == Texts.Health(DiskHealth.Watch) ? PaperPages.Watch : word == Texts.Health(DiskHealth.Bad) ? PaperPages.Bad : null;
         var rows = new List<IReadOnlyList<string>> { new[] { "", T("Zustand", "Health"), Verdict(before), Verdict(after), "", "", "", "" } };
         foreach (var id in known.Values.Select(value => value.Id))
         {
@@ -401,11 +525,14 @@ internal static class CertificateSheet
             rows.Add([id < 256 ? id.ToString(Culture) : "", SmartTexts.Name(id), Value(before, id), Value(after, id), Mark(last.Current), Mark(last.Worst), Mark(last.Threshold), last.Verdict == DiskHealth.Unknown ? "–" : Texts.Health(last.Verdict)]);
         }
 
-        pages.Table(
-            [
-                new PaperColumn(T("Nr.", "No."), 6), new PaperColumn(T("Wert", "Value"), 34), new PaperColumn(T("Vorher", "Before"), 18), new PaperColumn(T("Nachher", "After"), 18), new PaperColumn(T("Note", "Mark"), 8),
-                new PaperColumn(T("Tiefste", "Worst"), 9), new PaperColumn(T("Grenze", "Limit"), 9), new PaperColumn(T("Urteil", "Verdict"), 12),
-            ], rows);
+        // SAS and NVMe disks know neither numbers nor marks: what is empty from top to bottom is left out
+        PaperColumn[] columns =
+        [
+            new(T("Nr.", "No."), 6), new(T("Wert", "Value"), 34), new(T("Vorher", "Before"), 18, Colour: Ink), new(T("Nachher", "After"), 18, Colour: Ink), new(T("Note", "Mark"), 8),
+            new(T("Tiefste", "Worst"), 9), new(T("Grenze", "Limit"), 9), new(T("Urteil", "Verdict"), 12, Colour: Ink),
+        ];
+        var used = Enumerable.Range(0, columns.Length).Where(column => column is >= 1 and <= 3 || rows.Any(row => row[column] is not ("" or "–"))).ToList();
+        pages.Table([.. used.Select(column => columns[column])], rows.Select(row => (IReadOnlyList<string>)[.. used.Select(column => row[column])]));
     }
 
     /// <summary>The computer the disk was erased at.</summary>
@@ -418,7 +545,7 @@ internal static class CertificateSheet
 
         pages.NewPage();
         pages.Text(T("Computer", "Computer"), PaperStyle.Title, 4);
-        pages.Text(T("An diesem Computer wurde gelöscht. Die Angaben stammen aus seiner Firmware.", "The erasure took place at this computer. The facts come from its firmware."), PaperStyle.Small, 8);
+        pages.Text(T("An diesem Computer wurde gelöscht. Die Angaben stammen aus seiner Firmware.", "The erasure took place at this computer. The facts come from its firmware."), PaperStyle.Small, 4);
         Facts(pages, T("System", "System"), [(T("Name", "Name"), name), .. Of(HostPart.OperatingSystem, HostPart.SystemUuid)]);
         Facts(pages, "BIOS", [.. Of(HostPart.BiosVendor, HostPart.BiosDate)]);
         Facts(pages, T("Hauptplatine", "Mainboard"), [.. Of(HostPart.BoardManufacturer, HostPart.BoardAssetTag)]);

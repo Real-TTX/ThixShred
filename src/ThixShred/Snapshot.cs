@@ -44,7 +44,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-disks", "main-disk", "main-disk-nvme", "main-plan", "main-plan-ssd", "main-queue", "main-queue-list", "main-log", "main-settings", "main-wiping", "main-certificates", "main-connections", "main-about", "main-folded", "certificate", "certificate-record", "certificate-curves", "certificate-smart", "certificate-computer", "certificate-list", "toast",
+        "main-disks", "main-disk", "main-disk-nvme", "main-plan", "main-plan-ssd", "main-queue", "main-queue-list", "main-log", "main-settings", "main-wiping", "main-certificates", "main-connections", "main-about", "main-folded", "certificate", "certificate-plain", "certificate-record", "certificate-curves", "certificate-smart", "certificate-computer", "certificate-list", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -252,7 +252,7 @@ internal static class Snapshot
                          var page = window.SettingsPage;
                          var us = SampleData.Performer;
                          (page.OrganizationBox.Text, page.AddressBox.Text, page.ContactBox.Text, page.PhoneBox.Text, page.OperatorBox.Text) = (us.Name, us.Address, us.Contact, us.Phone, "Anna Berger");
-                         page.FolderRow.Description = (OperatingSystem.IsMacOS() ? "/Users/anna/Documents/" : @"C:\Users\Anna\Documents\") + T("Löschzertifikate", "Certificates of erasure");
+                         page.FolderRow.Description = (OperatingSystem.IsMacOS() ? "/Users/anna/Documents/" : @"C:\Users\Anna\Documents\") + AppInfo.ProductName;
                      }),
                      ("connections", () => window.ShowSettings(Pages.SettingsPage.ConnectionsTab)),
                  })
@@ -302,6 +302,12 @@ internal static class Snapshot
             picture.Save(Path.Combine(folder, $"{name}-{theme}.png"));
             report.Written.Add($"{name}-{theme}.png");
         }
+
+        // nobody given who erases and for whom: only the erasure
+        using var plain = Reports.CertificateSheet.Create([job with { Performer = Party.Nobody, Customer = Party.Nobody, Operator = "", Note = "" }]);
+        using var only = plain.Picture(0, 1.4f);
+        only.Save(Path.Combine(folder, $"certificate-plain-{theme}.png"));
+        report.Written.Add($"certificate-plain-{theme}.png");
     }
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)

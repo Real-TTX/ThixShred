@@ -89,11 +89,14 @@ src/ThixShred           pages DisksPage (boxes to tick, the health of every disk
   the certificate, and the verdict of the disk stays. The marks 0, 254 and 255 are none (`IsRated`). Values stored before 20.12.2026 have no flag: the verdict of their disk stays as it was stored, the line says "Auffällig".
 - **A disk that hung** is not asked by itself again: not every 5 minutes (`SmartService.ReadAll`), not for its temperature while it is erased (`WiperHost.LookAtHealth`; if it was resting, it goes on), not for hidden areas. "Neu
   lesen" asks again, and the end of a job asks once more when the disk had told something before. What it told earlier stays on the page.
-- **Certificates:** `CertificateKeeper` listens to `WipeService` and writes one PDF per disk and a list per queue (".part", then moved; an existing name gets " (2)"). Whatever goes wrong is shown, never
-  swallowed. The number `TS-yyyyMMdd-XXXXXXXX` comes from the job and never changes.
-- **What the certificate holds** follows the one of ShredOS (nwipe 0.43), the person asked for all of it (`CertificateTests.The_certificate_holds_everything_the_one_of_ShredOS_holds`): the framed page with both parties
-  (`Party`), the disk, the erasure, seal, signature and barcode (`Code128`: model:serial); the record; speed and temperature (`WipeJob.Curve`, `Heat`, 120 points, two charts, never two axes); all SMART values; the computer
+- **Certificates:** `CertificateKeeper` listens to `WipeService` and writes one PDF per disk and a list per queue (".part", then moved; an existing name gets " (2)")
+  into `Documents/ThixShred`, the same name in every language. Until 0.1.15 the folder was called "Löschzertifikate" or "Certificates of erasure": `MoveFrom` takes the files that carry a name of ours
+  along at the start, and nothing else. Whatever goes wrong is shown, never swallowed. The number `TS-yyyyMMdd-XXXXXXXX` comes from the job and never changes.
+- **What the certificate holds** follows the one of ShredOS (nwipe 0.43), the person asked for all of it (`CertificateTests.The_certificate_holds_everything_the_one_of_ShredOS_holds`): page one with the statement and
+  its seal, the numbers, the disk, the erasure, both parties (`Party`), signature and barcode (`Code128`: model:serial); the record; speed and temperature (`WipeJob.Curve`, `Heat`, 120 points, two charts, never two axes); all SMART values; the computer
   (`HostReader`: SMBIOS or system_profiler, the person can leave it out). Everything is copied into the job when it is made: a customer renamed later changes no certificate.
+- **Without an organization and a customer the certificate keeps to the erasure** (asked for on 20.12.2026): no addresses, no line to sign, page one shows the course instead; the same for the list. Only one of
+  them given: only that one stands there. A change of the papers: look at `certificate-*.png` (`THIXSHRED_SCREENSHOTS=<folder>` with `CertificateTests` draws every variant).
 - **Hidden areas** are looked for once, by the helper, before it writes. "None" is only said when the disk said it; found ones stay, and the certificate says on its first page that they were not erased
   (`WipeJob.HiddenBytes`, `Texts.Result`).
 - **MatCloud:** `CloudService` uploads every certificate without `CloudFileId` into "Löschzertifikate/<year>" of the Drive (guest app). The folder is known by its number, so it may be renamed; a trashed one is made anew.

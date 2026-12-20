@@ -72,7 +72,7 @@
                   </Button>
                 </StackPanel>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="{mat:T Organisation, Organization}" Description="{mat:T 'Steht oben auf jedem Zertifikat, das danach beginnt.', 'Stands at the top of every certificate that begins afterwards.'}">
+              <mat:MatSettingRow Title="{mat:T Organisation, Organization}" Description="{mat:T 'Steht auf jedem Zertifikat, das danach beginnt. Ohne Organisation und Kunde beschränkt es sich auf die Löschung, ohne Unterschrift.', 'Stands on every certificate that begins afterwards. Without an organization and a customer it keeps to the erasure, without a signature.'}">
                 <TextBox x:Name="OrganizationBox" Width="260" MaxLength="120" AutomationProperties.Name="{mat:T Organisation, Organization}" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="{mat:T Adresse, Address}">
@@ -84,7 +84,7 @@
               <mat:MatSettingRow Title="{mat:T Telefon, Phone}">
                 <TextBox x:Name="PhoneBox" Width="260" MaxLength="60" AutomationProperties.Name="{mat:T Telefon, Phone}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="{mat:T Wer löscht, Who erases}" Description="{mat:T 'Steht unter der Unterschrift.', 'Stands below the signature.'}">
+              <mat:MatSettingRow Title="{mat:T Wer löscht, Who erases}" Description="{mat:T 'Steht auf dem Zertifikat.', 'Stands on the certificate.'}">
                 <TextBox x:Name="OperatorBox" Width="260" MaxLength="120" AutomationProperties.Name="{mat:T Wer löscht, Who erases}" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="{mat:T Computer nennen, Name the computer}" Description="{mat:T 'Eine Seite mit Hersteller, Modell, Seriennummer und Prozessor dieses Computers.', 'A page with the maker, model, serial number and processor of this computer.'}">

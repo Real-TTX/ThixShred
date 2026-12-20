@@ -49,7 +49,7 @@ public sealed record AppSettings
     /// <summary>A PDF for every disk the moment it is done, and a list when the queue is.</summary>
     public bool SavesCertificates { get; init; } = true;
 
-    /// <summary>Where the PDFs go; empty: "Löschzertifikate" in the person's documents.</summary>
+    /// <summary>Where the PDFs go; empty: "ThixShred" in the person's documents.</summary>
     public string CertificateFolder { get; init; } = "";
 
     /// <summary>The connection to MatCloud (only <see cref="Business.CloudService"/>).</summary>

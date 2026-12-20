@@ -11,7 +11,7 @@ stellt für jede ein Löschzertifikat als PDF aus.
 - **Verfahren:** Nullen (NIST SP 800-88 Clear), Zufallsdaten, HMG IS5 Enhanced, DoD 5220.22-M und ECE, BSI VSITR, Schneier, Gutmann
 - **NVMe-SSDs löschen sich selbst** (Sanitize, NIST Purge), auch die Reservebereiche, die Überschreiben nie erreicht; ab Windows 11
 - **Prüfung:** als Stichprobe über 10 % der Platte, wie NIST sie beschreibt, oder Sektor für Sektor
-- **Löschzertifikat:** Sobald eine Platte fertig ist, liegt ihr PDF im Ordner „Löschzertifikate“, mit Nummer, Barcode, Kunde, Verfahren, Prüfung und Unterschriftenfeld, auf Wunsch mit deinem Logo. Dahinter stehen
+- **Löschzertifikat:** Sobald eine Platte fertig ist, liegt ihr PDF im Ordner `Dokumente\ThixShred`, mit Nummer, Barcode, Verfahren und Prüfung, auf Wunsch mit Firma, Kunde, Unterschriftenfeld und deinem Logo. Dahinter stehen
   das technische Protokoll, Tempo und Temperatur als Kurven, alle SMART-Werte vorher und nachher und der Computer. Ist die Warteschlange fertig, kommt eine Übersicht dazu.
 - **Versteckte Bereiche** (HPA, DCO) von SATA-Platten werden vor dem Löschen gesucht (Windows). Findet sich etwas, sagt das Zertifikat auf der ersten Seite, dass dieser Teil nicht gelöscht ist.
 - **SMART-Werte** aller angeschlossenen Platten, auch ohne sie zu löschen: Zustand, Laufzeit, Temperatur, ersetzte und unlesbare Sektoren, Abnutzung und die ganze Tabelle der Platte (SATA, SAS, NVMe)
@@ -56,10 +56,12 @@ Zum Ausprobieren ohne Risiko: `ThixShred.exe --demo` zeigt 40 simulierte Platten
 
 ## Zertifikate
 
-- **Wohin:** nach `Dokumente\Löschzertifikate`, oder in den Ordner, den du unter „Einstellungen › Zertifikate“ wählst. Dort stehen auch Logo, Organisation mit Adresse und Telefon,
+- **Wohin:** nach `Dokumente\ThixShred`, oder in den Ordner, den du unter „Einstellungen › Zertifikate“ wählst. Aus `Dokumente\Löschzertifikate` früherer Versionen ziehen sie von selbst um. Dort stehen auch Logo, Organisation mit Adresse und Telefon,
   wer löscht, und ob der Computer genannt wird. Den Kunden wählst du beim Löschen.
 - **Was darauf steht:** alles, was auch das Zertifikat von [ShredOS](https://github.com/PartialVolume/shredos.x86_64) (nwipe) enthält: beide Seiten mit Adresse und Kontakt, Barcode aus Modell und Seriennummer,
   sichtbare und tatsächliche Größe, versteckte Bereiche, Beginn, Ende, Dauer, Verfahren, Zufallsgenerator, letzter Durchgang, Prüfung, gelöschte Bytes, Durchgänge, Fehler, Tempo, Kurven, SMART-Werte und Computer.
+- **Firma und Kunde sind freiwillig:** Ohne beide beschränkt sich das Zertifikat auf die Löschung selbst, ohne Adressen und Unterschriftenfeld; dafür zeigt die erste Seite den Verlauf. Ist nur eine Seite angegeben,
+  steht nur sie da.
 - **Nur was stimmt:** Der Titel „Löschzertifikat“ steht nur auf dem PDF einer Platte, die wirklich gelöscht und deren Prüfung bestanden ist. Sonst heißt es „Löschprotokoll“ und sagt, was fehlt. Wurde nur eine
   Stichprobe geprüft, steht das da.
 - **MatCloud:** Unter „Einstellungen › Verbindungen“ verbindest du ThixShred im Browser. Neue und ältere Zertifikate landen dann in deiner Ablage unter `Löschzertifikate/<Jahr>`. Ohne Netz warten sie und kommen
