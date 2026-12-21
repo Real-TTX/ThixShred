@@ -39,6 +39,9 @@ internal sealed class WiperClient : IDisposable
     /// <summary>Asks for the SMART values of a disk; the answer is a <see cref="WiperHealth"/> with this number.</summary>
     public void AskHealth(Guid question, string diskId) => Send(new WiperRequest(WiperCommand.Health, question, DiskId: diskId));
 
+    /// <summary>Asks for the write protection of Windows to be taken away; the answer is a <see cref="WiperRelease"/> with this number.</summary>
+    public void Release(Guid question, WipeOrder disk) => Send(new WiperRequest(WiperCommand.Release, question, disk));
+
     public void Dispose()
     {
         _pipe.Dispose();

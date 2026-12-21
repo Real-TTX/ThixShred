@@ -72,7 +72,7 @@ internal sealed class TestData : IDisposable
         ElevatedHelper.ServeForTests = pipe =>
         {
             Interlocked.Increment(ref _helpers);
-            WiperHost.Serve(pipe, () => [.. Devices], (device, _) => Contents[device.Id], id => Health.GetValueOrDefault(id) ?? new HealthReport { PowerOnHours = 100, Temperature = 35 }.Judge(), id => Hidden.GetValueOrDefault(id) ?? new HiddenArea(HiddenState.None));
+            WiperHost.Serve(pipe, () => [.. Devices], (device, _) => Contents[device.Id], id => Health.GetValueOrDefault(id) ?? new HealthReport { PowerOnHours = 100, Temperature = 35 }.Judge(), id => Hidden.GetValueOrDefault(id) ?? new HiddenArea(HiddenState.None), Release);
         };
         DiskService.Refresh();
     }
@@ -104,13 +104,28 @@ internal sealed class TestData : IDisposable
     /// <summary>The addresses and files that would have been opened.</summary>
     public List<string> Opened { get; } = [];
 
-    public DiskDevice Connect(string serial, int megabytes = 16, string model = "Testplatte", DiskBus bus = DiskBus.Sata, bool isSystem = false, string? mountPoint = null, bool? isSolidState = false)
+    /// <summary>The disks the helper took the write protection of Windows away from.</summary>
+    public List<string> Released { get; } = [];
+
+    private void Release(DiskDevice device)
+    {
+        lock (Devices)
+        {
+            var index = Devices.FindIndex(candidate => candidate.Id == device.Id);
+            Devices[index] = Devices[index] with { IsHeldBack = false, IsReadOnly = false };
+            Released.Add(device.Id);
+        }
+    }
+
+    public DiskDevice Connect(string serial, int megabytes = 16, string model = "Testplatte", DiskBus bus = DiskBus.Sata, bool isSystem = false, string? mountPoint = null, bool? isSolidState = false,
+        bool isHeldBack = false)
     {
         var number = Enumerable.Range(1, 200).First(candidate => Devices.All(disk => disk.Number != candidate));
         var device = new DiskDevice
         {
             Id = $@"\\.\PhysicalDrive{number}", Number = number, Model = model, Serial = serial, Size = megabytes * 1024L * 1024, Bus = bus, IsSystem = isSystem, IsSolidState = isSolidState,
-            Volumes = mountPoint is null ? [] : [new DiskVolume(mountPoint, "Daten", "NTFS", megabytes * 1024L * 1024)],
+            Volumes = mountPoint is null ? [] : [new DiskVolume(mountPoint, "Daten", "NTFS", megabytes * 1024L * 1024)], IsHeldBack = isHeldBack, IsReadOnly = isHeldBack,
+            Port = new DiskPort(1, number, 0, 0),
         };
         Contents[device.Id] = new MemoryDisk(device.Size);
         lock (Devices)

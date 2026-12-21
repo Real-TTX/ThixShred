@@ -33,6 +33,17 @@ internal static partial class SystemDisks
         return OperatingSystem.IsMacOS() ? MacDisks.OpenForWiping(device) : throw new PlatformNotSupportedException();
     }
 
+    /// <summary>Takes the write protection of Windows away from a disk. Only <see cref="WiperHost"/> calls it, after its own checks.</summary>
+    public static void Release(DiskDevice device)
+    {
+        if (device.IsSystem || !OperatingSystem.IsWindows() || !WindowsDevice().IsMatch(device.Id))
+        {
+            throw new WipeRefusedException(WipeProblem.Refused, $"{device.Id} is not released.");
+        }
+
+        WindowsDisks.Release(device);
+    }
+
     /// <param name="mayAskDirectly">This process has administrator rights: the disk itself is asked, which also reaches SATA disks in a dock and SAS disks.</param>
     public static HealthReport ReadHealth(string id, bool mayAskDirectly)
     {

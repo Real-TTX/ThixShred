@@ -26,6 +26,7 @@ public sealed class DiskPage : UserControl, IShredPage
     private readonly TextBlock _read = Look.Muted("");
     private readonly Button _wipe = PageLayout.Primary("trash", T("Löschen …", "Erase …"));
     private readonly Button _refresh = PageLayout.Button("refresh", T("Neu lesen", "Read again"));
+    private readonly TableColumn _limit = new(T("Grenze", "Limit"), new GridLength(52), row => DataTable.Text(Mark(((SmartValue)row).Threshold), muted: true), HorizontalAlignment.Right);
     private bool _isReading;
 
     public DiskPage(DiskDevice device)
@@ -35,11 +36,11 @@ public sealed class DiskPage : UserControl, IShredPage
         _table = new DataTable(
         [
             new TableColumn(T("Nr.", "No."), new GridLength(34), row => DataTable.Text(Number((SmartValue)row), muted: true), HorizontalAlignment.Right),
-            new TableColumn(T("Wert", "Value"), new GridLength(1, GridUnitType.Star), row => DataTable.Text(SmartTexts.Name(((SmartValue)row).Id))),
+            new TableColumn(T("Wert", "Value"), new GridLength(1, GridUnitType.Star), row => NameCell((SmartValue)row)),
             new TableColumn(T("Zähler", "Counter"), new GridLength(170), row => DataTable.Text(SmartTexts.Raw((SmartValue)row), strong: true), HorizontalAlignment.Right),
             new TableColumn(T("Note", "Mark"), new GridLength(48), row => DataTable.Text(Mark(((SmartValue)row).Current)), HorizontalAlignment.Right),
             new TableColumn(T("Tiefste", "Worst"), new GridLength(54), row => DataTable.Text(Mark(((SmartValue)row).Worst), muted: true), HorizontalAlignment.Right),
-            new TableColumn(T("Grenze", "Limit"), new GridLength(52), row => DataTable.Text(Mark(((SmartValue)row).Threshold), muted: true), HorizontalAlignment.Right),
+            _limit,
             new TableColumn(T("Urteil", "Verdict"), new GridLength(110), row => Verdict((SmartValue)row)),
         ], T("SMART-Werte", "SMART values"), pageSize: 100) { IsDense = true, KeyOf = row => ((SmartValue)row).Id };
 
@@ -53,7 +54,7 @@ public sealed class DiskPage : UserControl, IShredPage
         var contents = Texts.OnDisk(device);
         var facts = string.Join(" · ", new[]
         {
-            Texts.DiskSize(device.Size), Texts.Kind(device.Bus, device.IsSolidState), device.Serial.Length > 0 ? device.Serial : T("ohne Seriennummer", "no serial number"), F("Platte {0}", "Disk {0}", device.Number),
+            Texts.DiskSize(device.Size), Texts.Kind(device.Bus, device.IsSolidState), device.Serial.Length > 0 ? device.Serial : T("ohne Seriennummer", "no serial number"), Texts.Number(device), Texts.Slot(device),
             contents == "–" ? "" : contents,
         }.Where(part => part.Length > 0));
         var tiles = new TilePanel { MinTileWidth = 130, Spacing = 10, Children = { _health, _hours, _temperature, _moved, _unreadable, _wear } };
@@ -96,6 +97,17 @@ public sealed class DiskPage : UserControl, IShredPage
     }
 
     private void OnChanged(object? sender, EventArgs e) => Ui.Post(Show);
+
+    /// <summary>What worries first; what it means under its name (the same as in ThixRescue).</summary>
+    private static int Weight(SmartValue value) => value.Verdict switch { DiskHealth.Bad => 2, DiskHealth.Watch => 1, _ => 0 };
+
+    private static Control NameCell(SmartValue value)
+    {
+        var (name, meaning) = (SmartTexts.Name(value.Id), SmartTexts.Meaning(value.Id));
+        Control cell = Weight(value) > 0 && meaning.Length > 0 ? DataTable.TwoLines(name, meaning) : DataTable.Text(name);
+        ToolTip.SetTip(cell, meaning.Length > 0 ? meaning : null);
+        return cell;
+    }
 
     private static string Number(SmartValue value) => value.Id < 256 ? value.Id.ToString(Culture) : "";
 
@@ -156,7 +168,8 @@ public sealed class DiskPage : UserControl, IShredPage
         _wear.IsVisible = health.WearPercent is not null;
         Fill(_wear, health.WearPercent is { } wear ? $"{wear} %" : null, T("der Lebensdauer", "of its life"));
 
-        _table.Items = [.. health.Values];
+        _table.ShowColumn(_limit, health.Values.Any(value => value.Threshold is not null));
+        _table.Items = [.. health.Values.OrderByDescending(Weight)];
         _table.EmptyText = reading is null ? T("Wird gelesen …", "Reading …")
             : OperatingSystem.IsMacOS() ? T("macOS verrät nur, ob die Platte gesund ist, nicht ihre einzelnen Werte.", "macOS only tells whether the disk is healthy, not its single values.")
             : health.IsStuck ? T("Die Platte oder ihr Dock hat nicht geantwortet. ThixShred fragt von selbst nicht noch einmal, erst wenn du auf „Neu lesen“ klickst.", "The disk or its dock did not answer. ThixShred does not ask again by itself, only when you click “Read again”.")
@@ -164,7 +177,7 @@ public sealed class DiskPage : UserControl, IShredPage
             : SmartService.IsAskingWithRights ? T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. ThixShred fragt sie gleich mit Rechten …",
                 "Without administrator rights this disk gives nothing out, often because of a USB dock. ThixShred is about to ask it with rights …")
             : T("Ohne Administratorrechte gibt diese Platte nichts heraus, oft wegen eines USB-Docks. „Neu lesen“ fragt sie mit Rechten.", "Without administrator rights this disk gives nothing out, often because of a USB dock. “Read again” asks it with rights.");
-        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source, reading.WasAskedDirectly)}, {F("gelesen {0}", "read {0}", Ui.FormatTime(reading.Read))}"
+        _read.Text = reading is null || health.Source == SmartSource.None ? "" : $"{SmartTexts.Source(health.Source, reading.WasAskedDirectly)} · {F("Stand: {0}", "As of: {0}", Ui.FormatDateTime(reading.Read))}"
                                                                                                  + (SmartService.CanAskDirectly(_device) && !SmartService.IsAskingWithRights ? " · " + T("die Grenzwerte erst mit Administratorrechten („Neu lesen“)", "the limits only with administrator rights (“Read again”)") : "")
                                                                                                  + (health.Hidden is { State: HiddenState.None or HiddenState.Found } ? " · " + F("Versteckte Bereiche: {0}", "Hidden areas: {0}", Texts.Hidden(health.Hidden)) : "");
         _read.IsVisible = _read.Text.Length > 0;

@@ -13,16 +13,22 @@ internal enum WiperCommand
 
     /// <summary>The SMART values of a disk (<see cref="WiperRequest.DiskId"/>), asked with rights.</summary>
     Health = 4,
+
+    /// <summary>Takes the write protection of Windows away from the disk in <see cref="WiperRequest.Order"/>.</summary>
+    Release = 5,
 }
 
-/// <summary>What the app asks of the helper process; <see cref="Order"/> only with <see cref="WiperCommand.Start"/>.</summary>
+/// <summary>What the app asks of the helper process; <see cref="Order"/> only with <see cref="WiperCommand.Start"/> and <see cref="WiperCommand.Release"/>.</summary>
 internal sealed record WiperRequest(WiperCommand Command, Guid JobId, WipeOrder? Order = null, string DiskId = "");
 
 /// <summary>The SMART values of a disk; <see cref="JobId"/> is the number of the question.</summary>
 internal sealed record WiperHealth(Guid JobId, string DiskId, HealthReport Health);
 
-/// <summary>What the helper process tells: how all running jobs stand, that one is over, or the health of a disk.</summary>
-internal sealed record WiperMessage(IReadOnlyList<WipeStatus>? Running = null, WipeEnd? End = null, WiperHealth? Health = null);
+/// <summary>The write protection is gone (<see cref="WipeProblem.None"/>), or why not; <see cref="JobId"/> is the number of the question.</summary>
+internal sealed record WiperRelease(Guid JobId, WipeProblem Problem, string Detail);
+
+/// <summary>What the helper process tells: how all running jobs stand, that one is over, the health of a disk, or that one was released.</summary>
+internal sealed record WiperMessage(IReadOnlyList<WipeStatus>? Running = null, WipeEnd? End = null, WiperHealth? Health = null, WiperRelease? Release = null);
 
 /// <summary>The messages on the pipe between the app and the helper process: the length (four bytes, little endian), then JSON. A broken message ends the connection.</summary>
 internal static class WiperProtocol

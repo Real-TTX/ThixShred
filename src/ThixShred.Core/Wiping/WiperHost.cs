@@ -27,24 +27,25 @@ internal sealed class WiperHost
     private readonly Func<DiskDevice, WipeOrder, IWipeDisk> _open;
     private readonly Func<string, HealthReport> _readHealth;
     private readonly Func<string, HiddenArea>? _readHidden;
+    private readonly Action<DiskDevice>? _release;
     private readonly ConcurrentDictionary<Guid, Job> _jobs = new();
     private readonly object _sending = new();
     private volatile bool _isOver;
 
-    private WiperHost(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden) =>
-        (_pipe, _list, _open, _readHealth, _readHidden) = (pipe, list, open, readHealth, readHidden);
+    private WiperHost(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden,
+        Action<DiskDevice>? release) => (_pipe, _list, _open, _readHealth, _readHidden, _release) = (pipe, list, open, readHealth, readHidden, release);
 
     public static int Run(string pipeName)
     {
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         pipe.Connect(30_000);
-        Serve(pipe, SystemDisks.List, (device, _) => SystemDisks.OpenForWiping(device), id => SystemDisks.ReadHealth(id, mayAskDirectly: true), SystemDisks.ReadHidden);
+        Serve(pipe, SystemDisks.List, (device, _) => SystemDisks.OpenForWiping(device), id => SystemDisks.ReadHealth(id, mayAskDirectly: true), SystemDisks.ReadHidden, SystemDisks.Release);
         return 0;
     }
 
     /// <summary>Works until the pipe closes.</summary>
-    internal static void Serve(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden = null) =>
-        new WiperHost(pipe, list, open, readHealth, readHidden).Serve();
+    internal static void Serve(Stream pipe, Func<IReadOnlyList<DiskDevice>> list, Func<DiskDevice, WipeOrder, IWipeDisk> open, Func<string, HealthReport> readHealth, Func<string, HiddenArea>? readHidden = null, Action<DiskDevice>? release = null) =>
+        new WiperHost(pipe, list, open, readHealth, readHidden, release).Serve();
 
     private void Serve()
     {
@@ -92,6 +93,10 @@ internal sealed class WiperHost
             // a disk that does not answer holds up only its own question
             _ = Task.Run(() => Send(new WiperMessage(Health: new WiperHealth(request.JobId, request.DiskId, HealthOf(request.DiskId)))));
         }
+        else if (request is { Command: WiperCommand.Release, Order: { } held })
+        {
+            _ = Task.Run(() => Send(new WiperMessage(Release: Release(request.JobId, held))));
+        }
         else if (_jobs.TryGetValue(request.JobId, out var running))
         {
             switch (request.Command)
@@ -119,6 +124,35 @@ internal sealed class WiperHost
 
         var hidden = _readHidden(id);
         return health with { Hidden = hidden, IsStuck = hidden.IsStuck };
+    }
+
+    /// <summary>Takes the write protection of Windows away, after the same checks as before erasing: the disk that was meant, and not one of the system.</summary>
+    private WiperRelease Release(Guid question, WipeOrder order)
+    {
+        try
+        {
+            var device = _list().FirstOrDefault(candidate => string.Equals(candidate.Id, order.DiskId, StringComparison.OrdinalIgnoreCase)) ?? throw new WipeRefusedException(WipeProblem.DiskGone, "The disk is no longer there.");
+            if (device.Model != order.Model || device.Serial != order.Serial || device.Size != order.Size)
+            {
+                throw new WipeRefusedException(WipeProblem.OtherDisk, "Another disk was plugged in meanwhile.");
+            }
+
+            if (device.IsSystem || _release is null)
+            {
+                throw new WipeRefusedException(WipeProblem.Refused, "This disk is not released.");
+            }
+
+            _release(device);
+            return new WiperRelease(question, WipeProblem.None, "");
+        }
+        catch (WipeRefusedException exception)
+        {
+            return new WiperRelease(question, exception.Problem, exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return new WiperRelease(question, WipeProblem.Other, exception.Message);
+        }
     }
 
     /// <summary>Only of a disk the system lists.</summary>

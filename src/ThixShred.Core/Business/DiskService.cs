@@ -62,9 +62,16 @@ public static class DiskService
             return T("Du hast diese Platte geschützt.", "You protected this disk.");
         }
 
+        if (device.IsHeldBack)
+        {
+            return T("Windows hält diese Platte zurück und lässt nichts darauf schreiben. Das kommt von „Sicher anschließen“ in ThixRescue oder von Windows Server. „Schreibschutz aufheben“ gibt sie frei.",
+                "Windows holds this disk back and lets nothing be written to it. That comes from “Connect safely” in ThixRescue or from Windows Server. “Remove write protection” releases it.");
+        }
+
         if (device.IsReadOnly)
         {
-            return T("Die Platte ist schreibgeschützt.", "The disk is write-protected.");
+            return T("Die Platte selbst ist schreibgeschützt, zum Beispiel über einen Schalter an der Karte oder am Dock. Das kann kein Programm aufheben.",
+                "The disk itself is write-protected, for example by a switch on the card or the dock. No program can change that.");
         }
 
         return WipeService.OpenJobOf(device) is null ? null : T("Die Platte ist schon in der Warteschlange.", "The disk is in the queue already.");
@@ -87,7 +94,7 @@ public static class DiskService
             return;
         }
 
-        var signature = string.Join("\n", devices.Select(device => $"{device.Id};{device.Key};{device.MountPoints};{device.IsSystem};{device.IsReadOnly}"));
+        var signature = string.Join("\n", devices.Select(device => $"{device.Id};{device.Key};{device.MountPoints};{device.IsSystem};{device.IsReadOnly};{device.IsHeldBack};{device.Slot}"));
         lock (Gate)
         {
             if (signature == _signature)

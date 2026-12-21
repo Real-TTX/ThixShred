@@ -325,6 +325,34 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void A_disk_Windows_holds_back_says_so_and_is_released_from_the_list()
+    {
+        using var data = new TestData();
+        data.Connect("SN-1");
+        var held = data.Connect("SN-2", isHeldBack: true);
+        var window = Open();
+        var page = window.DisksPage;
+        Assert.Contains("Platte 2", TextsOf(window));
+        Assert.Contains("Steckplatz 2", TextsOf(window));
+        Assert.Contains("Schreibgeschützt", TextsOf(window)); // the state of the row
+        Assert.True(page.ReleaseButton is { IsVisible: true, IsEnabled: false });
+
+        // erasing it says why not, and offers the way out
+        page.Table.Select([held]);
+        Settle(window);
+        Assert.True(page.ReleaseButton.IsEnabled);
+        Click(window, page.WipeButton);
+        Assert.Contains("„Schreibschutz aufheben“", page.Message.Text, StringComparison.Ordinal);
+        Save(window, "disks-held-back");
+
+        Wait(window, page.ReleaseAsync([held]));
+        Assert.Equal("Schreibschutz von 1 Platte aufgehoben.", page.Message.Text);
+        Assert.False(page.ReleaseButton.IsVisible);
+        Assert.Contains("Testplatte SN-2", Texts.ReleaseQuestion([held]).Replace(" · ", " ", StringComparison.Ordinal), StringComparison.Ordinal);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void A_disk_that_is_not_erased_completely_says_why_below_the_list()
     {
         using var data = new TestData();

@@ -361,7 +361,7 @@ internal static class Snapshot
         AppInfo.Pin(Version, Channel, buildNumber: 0, MachineName);
         AutostartService.UseInMemoryEntry(true);
         AccessPolicy.UsePolicyReaderForTests(_ => false);
-        DiskService.ListForTests = () => SampleData.Disks;
+        DiskService.ListForTests = () => SampleData.PictureDisks;
         SmartService.ReadForTests = SampleData.HealthOf;
         ElevatedHelper.DeclineForTests = () => true; // the window never starts the real helper process here
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");

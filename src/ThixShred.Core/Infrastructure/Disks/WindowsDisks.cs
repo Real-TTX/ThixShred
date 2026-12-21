@@ -81,6 +81,7 @@ internal static class WindowsDisks
         }
 
         var model = string.Join(' ', new[] { vendor, product }.Where(part => part.Length > 0));
+        var (isOffline, isProtected) = WindowsGuard.Read(handle);
         return new DiskDevice
         {
             Id = DevicePrefix + number,
@@ -92,7 +93,9 @@ internal static class WindowsDisks
             Bus = bus,
             IsRemovable = descriptor[10] != 0,
             IsSolidState = bus == DiskBus.Nvme ? true : IsSolidState(handle),
-            IsReadOnly = IsReadOnly(handle, $"{number}|{model}|{serial}|{size}"),
+            IsReadOnly = isProtected || IsReadOnly(handle, $"{number}|{model}|{serial}|{size}|{isOffline}"),
+            IsHeldBack = isOffline || isProtected,
+            Port = WindowsGuard.PortOf(handle),
             IsSystem = isSystem,
             Volumes = volumes,
         };
@@ -155,11 +158,37 @@ internal static class WindowsDisks
         return WindowsNative.Query(handle, WindowsNative.IoctlStorageQueryProperty, 12, query) is { Length: >= 9 } answer ? answer[8] == 0 : null;
     }
 
-    /// <summary>Asked once for every disk: the question goes to the disk itself, and the list is made every few seconds.</summary>
+    /// <summary>
+    /// Whether the disk itself refuses to be written. Asked once for every disk: the question goes to the disk, and the list is made every few seconds. Never while Windows protects it: that answer would
+    /// stay when the protection is long gone.
+    /// </summary>
     private static bool IsReadOnly(SafeFileHandle handle, string key) => ReadOnly.GetOrAdd(key, _ =>
         !WindowsNative.Control(handle, WindowsNative.IoctlDiskIsWritable) && Marshal.GetLastWin32Error() == WindowsNative.ErrorWriteProtect);
 
-    // ---- Erasing (only in the helper process) ---------------------------------------------------------------------------------------------
+    // ---- Only in the helper process -------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Takes "offline" and "read-only" away from a disk, after its identity was asked through the very handle that changes them. Nothing is written to the disk by this; from then on Windows may.
+    /// </summary>
+    public static void Release(DiskDevice expected)
+    {
+        using var handle = WindowsNative.CreateFileW(expected.Id, WindowsNative.GenericRead | WindowsNative.GenericWrite, WindowsNative.FileShareRead | WindowsNative.FileShareWrite, IntPtr.Zero,
+            WindowsNative.OpenExisting, 0, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            throw new WipeRefusedException(WipeProblem.DiskGone, $"The disk cannot be opened (error {Marshal.GetLastWin32Error()}).");
+        }
+
+        if (Describe(handle, expected.Number, [], isSystem: false) is not { } found || !found.IsSameAs(expected))
+        {
+            throw new WipeRefusedException(WipeProblem.OtherDisk, "Another disk was plugged in meanwhile.");
+        }
+
+        if (!WindowsGuard.Set(handle, isHeldBack: false))
+        {
+            throw new WipeRefusedException(WipeProblem.WriteProtected, $"Windows keeps its protection (error {Marshal.GetLastWin32Error()}).");
+        }
+    }
 
     /// <summary>
     /// Opens the disk and takes it from Windows. Its identity is asked once more through the very handle that writes: whatever the numbers of the system do from then on, this handle stays with this disk.

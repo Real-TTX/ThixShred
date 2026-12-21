@@ -49,6 +49,17 @@ jobs:
           $copy = "$env:RUNNER_TEMP\before.vhd"; $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite'); $out = [IO.File]::Create($copy); $stream.CopyTo($out); $out.Dispose(); $stream.Dispose()
           if ((Measure-Disk $copy).Markers -lt 100000) { throw 'The marker is not on the disk: this check would prove nothing.' }
 
+          # offline and read-only, as "Sicher anschließen" of ThixRescue leaves a disk: the helper takes it away, and Windows mounts the volumes again
+          Set-Disk -Number $number -IsReadOnly $true; Set-Disk -Number $number -IsOffline $true
+          $env:THIXSHRED_VIRTUAL_DISK = "\\.\PhysicalDrive$number"; $env:THIXSHRED_HELD_BACK = '1'
+          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests.The_real_helper_takes" --logger "console;verbosity=detailed" | Where-Object { $_ -match 'held:|released:|Passed|Failed|Error|Expected|Actual|\.cs:' } | Write-Host
+          if ($LASTEXITCODE -ne 0) { throw 'The protection of Windows was not taken away.' }
+          $env:THIXSHRED_HELD_BACK = ''
+          $state = Get-Disk -Number $number
+          if ($state.IsOffline -or $state.IsReadOnly) { throw "Windows still holds the disk back: offline $($state.IsOffline), read-only $($state.IsReadOnly)." }
+          for ($wait = 0; $wait -lt 20 -and -not (Test-Path 'R:\geheim.txt'); $wait++) { Start-Sleep 1 }
+          if (-not (Test-Path 'R:\geheim.txt')) { throw 'The volume did not come back.' }
+
           # a program that holds a file open and keeps writing, as an indexer or a virus scanner would
           $holder = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', '$f = [IO.File]::Open("R:\offen.txt", "Create", "Write", "None"); while ($true) { try { $f.WriteByte(65); $f.Flush($true) } catch { }; Start-Sleep -Milliseconds 50 }'
           Start-Sleep 3

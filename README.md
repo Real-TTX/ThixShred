@@ -14,6 +14,7 @@ stellt für jede ein Löschzertifikat als PDF aus.
 - **Löschzertifikat:** Sobald eine Platte fertig ist, liegt ihr PDF im Ordner `Dokumente\ThixShred`, mit Nummer, Barcode, Verfahren und Prüfung, auf Wunsch mit Firma, Kunde, Unterschriftenfeld und deinem Logo. Dahinter stehen
   das technische Protokoll, Tempo und Temperatur als Kurven, alle SMART-Werte vorher und nachher und der Computer. Ist die Warteschlange fertig, kommt eine Übersicht dazu.
 - **Versteckte Bereiche** (HPA, DCO) von SATA-Platten werden vor dem Löschen gesucht (Windows). Findet sich etwas, sagt das Zertifikat auf der ersten Seite, dass dieser Teil nicht gelöscht ist.
+- **Steckplatz:** Jede Platte steht mit ihrer Nummer (wie in der Datenträgerverwaltung) und ihrem Steckplatz, so wie der Controller zählt. Die Liste sieht aus wie die von ThixRescue.
 - **SMART-Werte** aller angeschlossenen Platten, auch ohne sie zu löschen: Zustand, Laufzeit, Temperatur, ersetzte und unlesbare Sektoren, Abnutzung und die ganze Tabelle der Platte (SATA, SAS, NVMe)
 - **MatCloud**, wenn du magst: Jedes Zertifikat liegt dann auch in deiner Ablage im Browser
 - **Fortsetzen** nach Neustart, Stromausfall oder gezogenem Kabel, dort wo es stehen blieb
@@ -48,6 +49,9 @@ stellt für jede ein Löschzertifikat als PDF aus.
 - **Das laufende System** löscht ThixShred nie: die Platte mit Windows oder macOS, die Startpartition, Auslagerungsdateien, deinen Benutzerordner und ThixShred selbst. Der Hilfsprozess, der schreibt, prüft das
   unmittelbar vor dem Schreiben noch einmal selbst.
 - **Schützen:** Platten, die nie gelöscht werden dürfen, lassen sich sperren.
+- **Schreibschutz von Windows:** Platten, die mit „Sicher anschließen“ von ThixRescue kamen (oder bei Windows Server an einem SAS-Controller hängen), hält Windows offline und schreibgeschützt.
+  Sie stehen als „Offline“ in der Liste; **„Schreibschutz aufheben …“** gibt sie nach einer Rückfrage frei, mit derselben einen Frage nach Administratorrechten wie das Löschen. Ein Schalter am Dock
+  oder an der Karte lässt sich so nicht aufheben.
 - **Bestätigen:** Vor dem Start stehen alle Platten mit Seriennummer und den Laufwerken darauf da. Erst wenn du „LÖSCHEN“ eintippst, geht es los.
 - **Ein gezogenes Kabel** stoppt den Auftrag. Er läuft nur weiter, wenn du es sagst, und nur, wenn auf der Platte steht, was ThixShred dort geschrieben hat. Manche Docks melden für jede Platte dieselbe
   Seriennummer.

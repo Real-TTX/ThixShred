@@ -23,6 +23,9 @@ public enum DiskBus
 /// <summary>A mounted volume of a disk: its drive letter or mount point, its name and file system.</summary>
 public sealed record DiskVolume(string MountPoint, string Label, string FileSystem, long Size);
 
+/// <summary>The address a controller gives a disk (SCSI_ADDRESS of Windows). USB docks and NVMe SSDs are a controller of their own each.</summary>
+public sealed record DiskPort(int Controller, int Path, int Target, int Lun);
+
 /// <summary>
 /// A disk that is connected right now, as the system describes it (no rights needed). <see cref="Id"/> is the device of the system
 /// (<c>\\.\PhysicalDrive3</c>, <c>/dev/disk4</c>). It changes from one day to the next, so whoever writes compares <see cref="Key"/>, too.
@@ -51,8 +54,20 @@ public sealed record DiskDevice
     /// <summary>The disk has no moving parts; null when it does not tell.</summary>
     public bool? IsSolidState { get; init; }
 
-    /// <summary>The disk refuses to be written (the switch of an SD card, a read-only disk).</summary>
+    /// <summary>The disk refuses to be written: Windows protects it (<see cref="IsHeldBack"/>), or the disk itself does (the switch of an SD card).</summary>
     public bool IsReadOnly { get; init; }
+
+    /// <summary>Windows keeps the disk offline or read-only. Nothing stands on the disk about that, and it can be taken away (<see cref="Business.WipeService.ReleaseAsync"/>).</summary>
+    public bool IsHeldBack { get; init; }
+
+    /// <summary>Where the disk hangs; null when the system does not tell (macOS).</summary>
+    public DiskPort? Port { get; init; }
+
+    /// <summary>
+    /// The slot as the controller counts it: the port of a SATA controller, the place at a SAS or RAID controller. The case may be labelled differently. Null where the number says nothing (USB, NVMe).
+    /// </summary>
+    public string? Slot => Port is not { } port || Bus is not (DiskBus.Sata or DiskBus.Sas or DiskBus.Raid or DiskBus.Other) ? null
+        : (Bus == DiskBus.Sata && port.Target == 0 ? $"{port.Path}" : port.Path == 0 ? $"{port.Target}" : $"{port.Path}.{port.Target}") + (port.Lun == 0 ? "" : $"/{port.Lun}");
 
     /// <summary>The running system needs it: Windows or macOS, its boot partition, a page file, the person's folder, this program or its data.</summary>
     public bool IsSystem { get; init; }

@@ -28,6 +28,9 @@ public static class SmartId
 {
     // ---- SATA: the attributes the app looks at itself ----
     public const int Reallocated = 5;
+    public const int ReportedErrors = 187;
+    public const int Timeouts = 188;
+    public const int CableErrors = 199;
     public const int PowerOnHours = 9;
     public const int AirflowTemperature = 190;
     public const int Temperature = 194;
@@ -95,8 +98,9 @@ public sealed record SmartValue(int Id, long Raw, int? Current = null, int? Wors
     {
         SmartId.Pending or SmartId.Uncorrectable or SmartId.ScsiReadUncorrected or SmartId.ScsiWriteUncorrected or SmartId.ScsiVerifyUncorrected or SmartId.NvmeMediaErrors => Judge(Raw, 50),
         SmartId.Reallocated or SmartId.ScsiGrownDefects => Judge(Raw & 0xFFFFFFFF, 500),
-        SmartId.NvmeWarning => (Raw & 0b0001_1101) != 0 ? DiskHealth.Bad : DiskHealth.Good,
-        SmartId.NvmeUsed => Raw >= 100 ? DiskHealth.Bad : Raw >= 90 ? DiskHealth.Watch : DiskHealth.Good,
+        // the same as in ThixRescue: a warm SSD only warns, and a worn one is old, not broken (reading goes on beyond 100 %)
+        SmartId.NvmeWarning => (Raw & 0b0001_1101) != 0 ? DiskHealth.Bad : Raw != 0 ? DiskHealth.Watch : DiskHealth.Good,
+        SmartId.NvmeUsed => Raw >= 90 ? DiskHealth.Watch : DiskHealth.Good,
         _ => DiskHealth.Unknown,
     };
 

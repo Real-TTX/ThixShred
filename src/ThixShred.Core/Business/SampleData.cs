@@ -20,7 +20,19 @@ internal static class SampleData
     /// <summary>ThixShred runs with simulated disks.</summary>
     public static bool IsDemo { get; private set; }
 
-    public static IReadOnlyList<DiskDevice> Disks { get; } = Build();
+    private static readonly List<DiskDevice> Rack = Build();
+
+    /// <summary>The disks as they are now: the demo can take the write protection of Windows away.</summary>
+    public static IReadOnlyList<DiskDevice> Disks
+    {
+        get
+        {
+            lock (Rack)
+            {
+                return [.. Rack];
+            }
+        }
+    }
 
     public static DiskDevice Protected => Disks[1];
 
@@ -30,10 +42,23 @@ internal static class SampleData
         IsDemo = true;
         DiskService.ListForTests = () => Disks;
         SmartService.ReadForTests = HealthOf;
-        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, () => Disks, (device, order) => new SimulatedDisk(device, order, SpeedOf(device), device.Number == DefectiveNumber ? 3 * Gigabyte / 4096 * 4096 : -1), HealthOf, HiddenOf);
+        ElevatedHelper.ServeForTests = pipe => WiperHost.Serve(pipe, () => Disks, (device, order) => new SimulatedDisk(device, order, SpeedOf(device), device.Number == DefectiveNumber ? 3 * Gigabyte / 4096 * 4096 : -1), HealthOf, HiddenOf, Release);
         if (SettingsService.Get().ProtectedDisks.Count == 0)
         {
             DiskService.Protect([Protected], true);
+        }
+    }
+
+    /// <summary>The rack of the pictures: two disks came with "Sicher anschließen" of ThixRescue, Windows keeps them offline and read-only.</summary>
+    public static IReadOnlyList<DiskDevice> PictureDisks => [.. Disks.Select((disk, index) => index is 38 or 39 ? disk with { IsHeldBack = true, IsReadOnly = true } : disk)];
+
+    /// <summary>What the helper does to a disk Windows holds back, for the invented ones.</summary>
+    private static void Release(DiskDevice device)
+    {
+        lock (Rack)
+        {
+            var index = Rack.FindIndex(disk => disk.Id == device.Id);
+            Rack[index] = Rack[index] with { IsHeldBack = false, IsReadOnly = false };
         }
     }
 
@@ -199,10 +224,20 @@ internal static class SampleData
     private static List<DiskDevice> Build()
     {
         var disks = new List<DiskDevice>();
+        // the ports as a server with a SATA controller on the board and two SAS controllers would count them; USB sticks and NVMe SSDs are a controller of their own each
+        var places = new Dictionary<int, int>();
+        DiskPort Next(int controller, bool isPort)
+        {
+            var place = places[controller] = places.GetValueOrDefault(controller, -1) + 1;
+            return isPort ? new DiskPort(controller, place, 0, 0) : new DiskPort(controller, 0, place, 0);
+        }
+
         void Add(string model, string serial, long size, DiskBus bus, bool isSolidState, bool isSystem = false, params DiskVolume[] volumes) => disks.Add(new DiskDevice
         {
             Id = OperatingSystem.IsMacOS() ? $"/dev/disk{disks.Count}" : $@"\\.\PhysicalDrive{disks.Count}", Number = disks.Count, Model = model, Serial = serial, Size = size, SectorSize = 512, Bus = bus,
             IsRemovable = bus == DiskBus.Usb, IsSolidState = isSolidState, IsSystem = isSystem, Volumes = volumes,
+            Port = bus is DiskBus.Nvme or DiskBus.Usb ? new DiskPort(10 + disks.Count, 0, 0, 0) : model.StartsWith("ST4000", StringComparison.Ordinal) || model.StartsWith("WDC WD40", StringComparison.Ordinal) ? Next(2, false)
+                : model.StartsWith("HGST", StringComparison.Ordinal) || model.StartsWith("TOSHIBA", StringComparison.Ordinal) ? Next(3, false) : Next(1, true),
         });
 
         Add("Samsung SSD 990 PRO 2TB", "S7DNNJ0X104583K", 2_000_398_934_016, DiskBus.Nvme, true, true, new DiskVolume("C:", "Windows", "NTFS", 1_999 * Gigabyte));

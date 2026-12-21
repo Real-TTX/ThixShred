@@ -46,6 +46,24 @@ internal static class SmartTexts
 
     public static string Name(int id) => Names.TryGetValue(id, out var name) ? T(name.De, name.En) : F("Wert {0} des Herstellers", "Maker's value {0}", id);
 
+    /// <summary>What a value means; empty for those that need no words (the same as in ThixRescue).</summary>
+    public static string Meaning(int id) => id switch
+    {
+        1 or 7 or 195 => T("Zählt je nach Hersteller etwas anderes. Bei Seagate ist eine riesige Zahl normal.", "Every maker counts something else here. A huge number is normal for Seagate."),
+        SmartId.Reallocated or 196 or SmartId.ScsiGrownDefects => T("Defekte Stellen, die die Platte durch Reserve ersetzt hat. Steigt die Zahl, geht sie kaputt.", "Defects the disk replaced by spare sectors. When the number grows, the disk is dying."),
+        10 => T("Der Motor kam nicht beim ersten Versuch in Gang.", "The motor did not start at the first try."),
+        SmartId.ReportedErrors or SmartId.ScsiReadUncorrected => T("Lesefehler, die die Platte nicht mehr beheben konnte.", "Read errors the disk could not correct any more."),
+        SmartId.Timeouts => T("Befehle, auf die die Platte nicht rechtzeitig geantwortet hat. Oft liegt es an Strom oder Kabel.", "Commands the disk did not answer in time. Often the power or the cable is to blame."),
+        SmartId.Pending => T("Diese Sektoren ließen sich zuletzt nicht lesen. Beim Löschen ersetzt die Platte sie meist durch Reserve.", "These sectors could not be read last time. Erasing them mostly makes the disk replace them by spare ones."),
+        SmartId.Uncorrectable => T("Diese Sektoren konnte die Platte auch bei der eigenen Prüfung nicht lesen.", "The disk could not read these sectors in its own check either."),
+        SmartId.CableErrors => T("Fehler zwischen Platte und Computer, meist das Kabel oder das Dock, nicht die Platte. Die Zahl geht nie zurück.", "Errors between the disk and the computer, mostly the cable or the dock, not the disk. The number never goes down."),
+        SmartId.NvmeWarning => T("Die SSD warnt selbst.", "The SSD itself warns."),
+        SmartId.NvmeSpare => T("Reserve für defekte Stellen. Ist sie aufgebraucht, fällt die SSD aus.", "Spare for defects. When it is used up, the SSD fails."),
+        SmartId.NvmeUsed => T("Wie viel der geplanten Schreibmenge verbraucht ist. Lesen geht oft auch über 100 % noch.", "How much of the planned writing is used up. Reading often still works beyond 100%."),
+        SmartId.NvmeMediaErrors => T("Daten, die die SSD nicht mehr richtig lesen konnte.", "Data the SSD could not read correctly any more."),
+        _ => "",
+    };
+
     /// <summary>The number as a person reads it: hours, degrees, bytes – or just the number.</summary>
     public static string Raw(SmartValue value) => value.Id switch
     {

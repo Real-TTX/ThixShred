@@ -29,6 +29,9 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 - **INQUIRY comes before every other SCSI command** (`SmartReader.IsDisk`), and only a disk (type 0 or 14h) is asked any further: A1h, the short form of SAT, means "erase" to a drive for discs.
 - **A question without an answer in all its time is the last one** (`ISmartPort.IsStuck`, `HealthReport.IsStuck`): Windows resets a dock that hangs, with every disk in it that is being erased. New commands go through
   `SmartReader.AskScsi` or check `IsStuck` themselves.
+- **The write protection of Windows is taken away only by the helper, only when the person confirms it** (`WipeService.ReleaseAsync` → `WiperCommand.Release` → `WindowsDisks.Release`): the same checks as before
+  erasing (the disk that was meant, never the system), then "offline" and "read-only" (`WindowsGuard`, IOCTL_DISK_SET_DISK_ATTRIBUTES) go. Nothing is written to the disk by that. `IsHeldBack` disks are refused
+  like write-protected ones until then; `IsReadOnly` without it is the disk itself (a switch), which no program changes.
 - **One writer per disk over all processes** (`DiskClaim`): a helper that is still finishing its last block and a new one must not meet on one disk.
 - **Tests and agents never erase a real disk and never run diskpart on a computer of ours.** `DiskService.ListForTests` and `ElevatedHelper.ServeForTests` give every test disks in memory; between tests no disk is there and
   no helper starts (`TestSandbox`). The one exception, `VirtualDiskTests`, needs `THIXSHRED_VIRTUAL_DISK`, refuses everything that is not virtual or larger than 2 GB, and runs in `wipe-check.yml` (or with
@@ -58,7 +61,7 @@ src/ThixShred.Core      (no UI)
   Wiping/               WipeEngine (one disk: passes, verification, defects, pausing, going on), PassPattern + RandomStream (AES-CTR with the instructions of the processor), SampleMap (the places NIST wants read),
                         RangeList, DiskZones (a hard disk gets slower), WiperHost (the helper: one thread per disk), WiperClient, WiperProtocol (length + JSON), ElevatedHelper (UAC / osascript), WipeOrder (messages),
                         MemoryDisk (tests, self test), SimulatedDisk (demo)
-  Infrastructure/Disks/ WindowsDisks, MacDisks (list and OpenForWiping), DeviceWipeDisk, SmartReader (what the answers mean) + WindowsHealth (how to ask), SystemDisks
+  Infrastructure/Disks/ WindowsDisks, MacDisks (list and OpenForWiping), WindowsGuard (offline, read-only and the address of a disk), DeviceWipeDisk, SmartReader (what the answers mean) + WindowsHealth (how to ask), SystemDisks
   Infrastructure/       ShredStore (SQLite shred.db: WipeJob), TokenStore + MacKeychain (device token of MatCloud), …
   MatCloud/             the contract, a COPY (`node tools/contract-copy.js <ThixShred>/src/ThixShred.Core` in MatCloud): never edit it here
   Business/             static classes: DiskService (watcher, protection, WhyNot), SmartService (health of every connected disk), WipeService (the queue, the log, estimates), CloudService (MatCloud), SettingsService, AccessPolicy, SampleData (pictures and demo), setup/update/autostart
@@ -87,6 +90,8 @@ src/ThixShred           pages DisksPage (boxes to tick, the health of every disk
   start into the tray) a disk that keeps something back starts the helper by itself, one UAC question, and from then on every disk is asked through it. Said no: nothing asks by itself again, "Neu lesen" does.
   A disk that is being erased is left to its job. The snapshots and the self test refuse the helper (`ElevatedHelper.DeclineForTests`): they never start the real one. macOS only tells healthy or not. A table
   counts only when its checksum is right.
+- **The list of disks looks like the one of ThixRescue** (the person asked for it): the number of the system and the slot as the controller counts it (`DiskDevice.Port`, IOCTL_SCSI_GET_ADDRESS, `Slot`:
+  the port at a SATA controller, the target at a SAS or RAID one; none for USB and NVMe), size and kind in one cell, the same verdicts, words and SMART page. A change of one of them: change the other, too.
 - **The list of disks** shows the verdict and under it what matters most (`SmartTexts.Brief`: defects, the wear of an SSD, the running time); the tooltip has all of it. Disks are ticked
   (`DataTable.HasCheckBoxes`: the box of a row is the selection of its row; Ctrl and Shift go on working).
 - **At its limit only a value with the pre-failure flag makes a disk "Schlecht"** (`SmartValue.HasFailed`, bit 0 of the flags); the others are old or warm (190 of a Seagate at 55 °C): "Auffällig" in their own line, here and on

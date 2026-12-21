@@ -61,6 +61,19 @@ internal static class Texts
     };
 
     /// <summary>"HDD, SATA", "SSD, NVMe", "USB".</summary>
+    /// <summary>"Platte 3": the number the system gives the disk today (Disk Management shows the same).</summary>
+    public static string Number(DiskDevice device) => F("Platte {0}", "Disk {0}", device.Number);
+
+    /// <summary>"Steckplatz 5", with the controller before it when there are several ("Steckplatz 1:5"); empty where no controller counts.</summary>
+    public static string Slot(DiskDevice device) => device.Slot is not { } slot ? ""
+        : F("Steckplatz {0}", "Slot {0}", DiskService.Connected.Where(other => other.Slot is not null).Select(other => other.Port!.Controller).Distinct().Count() > 1 ? $"{device.Port!.Controller}:{slot}" : slot);
+
+    /// <summary>What the two numbers mean.</summary>
+    public static string NumberHint(DiskDevice device) => (OperatingSystem.IsMacOS()
+            ? F("Im Terminal heißt sie /dev/disk{0}. Die Nummer kann sich beim nächsten Anstecken ändern.", "In the Terminal it is /dev/disk{0}. The number may change the next time it is plugged in.", device.Number)
+            : F("Platte {0} heißt sie auch in der Datenträgerverwaltung. Die Nummer kann sich beim nächsten Anstecken ändern.", "It is called disk {0} in Disk Management, too. The number may change the next time it is plugged in.", device.Number))
+        + (device is { Slot: { } slot, Port: { } port } ? "\n" + F("Steckplatz {0} am Controller {1}, so wie der Controller zählt. Am Gehäuse kann eine andere Nummer stehen.", "Slot {0} at controller {1}, as the controller counts. The case may show another number.", slot, port.Controller) : "");
+
     public static string Kind(DiskBus bus, bool? isSolidState) => isSolidState switch { true => "SSD, ", false => "HDD, ", _ => "" } + Bus(bus);
 
     public static string Health(DiskHealth health) => health switch
@@ -86,6 +99,13 @@ internal static class Texts
         var volumes = device.Volumes.Where(volume => volume.MountPoint.Length > 0 || volume.Label.Length > 0).Select(volume => $"{volume.MountPoint} {volume.Label}".Trim()).ToList();
         return volumes.Count > 0 ? string.Join(", ", volumes) : device.Volumes.Count > 0 ? T("Partitionen", "Partitions") : "–";
     }
+
+    /// <summary>Which disks lose the protection of Windows, where it came from, and what that means.</summary>
+    public static string ReleaseQuestion(IReadOnlyList<DiskDevice> held) =>
+        string.Join("\n", held.Take(8).Select(device => string.Join(" · ", new[] { Number(device), Slot(device), Name(device.Model), device.Serial, DiskSize(device.Size) }.Where(part => part.Length > 0))))
+        + (held.Count > 8 ? "\n" + F("und {0} weitere", "and {0} more", held.Count - 8) : "") + "\n\n"
+        + T("Windows hält diese Platten zurück, damit nichts auf sie geschrieben wird. Das stellt „Sicher anschließen“ in ThixRescue ein, und Windows Server macht es bei SAS-Platten von sich aus. Danach kann Windows wieder auf sie schreiben: Lass den Schutz an, wenn du von einer der Platten noch Daten retten willst.",
+            "Windows holds these disks back so that nothing is written to them. “Connect safely” in ThixRescue sets that, and Windows Server does it by itself with SAS disks. Afterwards Windows can write to them again: keep the protection if you still want to rescue data from one of the disks.");
 
     public static string Name(string model) => model.Length > 0 ? model : T("Platte ohne Namen", "Disk without a name");
 

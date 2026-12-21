@@ -32,6 +32,7 @@ public static class WipeService
 
     private static readonly Dictionary<Guid, WipeLive> Lives = [];
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, TaskCompletionSource<HealthReport?>> HealthQuestions = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, TaskCompletionSource<WiperRelease>> ReleaseQuestions = new();
     private static List<WipeJob>? _jobs;
     private static string? _jobsPath;
     private static WiperClient? _client;
@@ -203,7 +204,7 @@ public static class WipeService
                     ? F("{0}: mehrere Platten melden dieselbe Seriennummer.", "{0}: several disks report the same serial number.", job.Model)
                     : F("{0}: die Platte ist nicht angeschlossen.", "{0}: the disk is not connected.", job.Model));
             }
-            else if (device.IsSystem || device.IsReadOnly || DiskService.IsProtected(device))
+            else if (device.IsSystem || device.IsReadOnly || device.IsHeldBack || DiskService.IsProtected(device))
             {
                 problems.Add($"{job.Model}: {DiskService.WhyNot(device)}");
             }
@@ -446,6 +447,53 @@ public static class WipeService
         }
     }
 
+    /// <summary>
+    /// Takes the write protection of Windows ("offline", "read-only") away from these disks; the person has confirmed it. Returns why some kept it. Nothing is written to the disks by this, but from then
+    /// on Windows may.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ReleaseAsync(IReadOnlyCollection<DiskDevice> devices, CancellationToken cancellationToken = default)
+    {
+        if (AccessPolicy.IsWipingDisabled)
+        {
+            throw new BusinessException(T("Das Löschen wurde von einem Administrator gesperrt.", "Erasing has been blocked by an administrator."));
+        }
+
+        await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        var problems = new List<string>();
+        foreach (var device in devices.Where(device => device is { IsHeldBack: true, IsSystem: false }))
+        {
+            var question = Guid.NewGuid();
+            var answer = new TaskCompletionSource<WiperRelease>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ReleaseQuestions[question] = answer;
+            try
+            {
+                _client?.Release(question, new WipeOrder { DiskId = device.Id, Model = device.Model, Serial = device.Serial, Size = device.Size });
+                var release = await answer.Task.WaitAsync(HealthPatience, cancellationToken).ConfigureAwait(false);
+                if (release.Problem != WipeProblem.None)
+                {
+                    Log.Warning($"{device.Id} was not released: {release.Problem} {release.Detail}");
+                    problems.Add(release.Problem switch
+                    {
+                        WipeProblem.DiskGone => F("{0}: die Platte ist nicht mehr da.", "{0}: the disk is no longer there.", device.Model),
+                        WipeProblem.OtherDisk => F("{0}: inzwischen steckt dort eine andere Platte.", "{0}: another disk is plugged in there now.", device.Model),
+                        _ => F("{0}: Windows hat den Schreibschutz nicht aufgehoben.", "{0}: Windows did not remove the write protection.", device.Model),
+                    });
+                }
+            }
+            catch (TimeoutException)
+            {
+                problems.Add(F("{0}: keine Antwort.", "{0}: no answer.", device.Model));
+            }
+            finally
+            {
+                ReleaseQuestions.TryRemove(question, out _);
+            }
+        }
+
+        await Task.Run(DiskService.Refresh, CancellationToken.None).ConfigureAwait(false);
+        return problems;
+    }
+
     /// <summary>Starts the helper process if it does not run: the system asks the person for administrator rights.</summary>
     internal static async Task ConnectAsync(CancellationToken cancellationToken)
     {
@@ -540,6 +588,11 @@ public static class WipeService
         if (message.Health is { } health && HealthQuestions.TryGetValue(health.JobId, out var waiting))
         {
             waiting.TrySetResult(health.Health);
+        }
+
+        if (message.Release is { } release && ReleaseQuestions.TryGetValue(release.JobId, out var held))
+        {
+            held.TrySetResult(release);
         }
 
         if (message.Running is { } running)

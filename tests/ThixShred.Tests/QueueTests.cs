@@ -134,6 +134,38 @@ public sealed class QueueTests : IDisposable
     }
 
     [Fact]
+    public async Task A_disk_Windows_holds_back_is_released_only_when_asked_and_only_the_one_meant()
+    {
+        var held = _data.Connect("HELD", isHeldBack: true);
+        var system = _data.Connect("SYS", isSystem: true, isHeldBack: true);
+        var free = _data.Connect("FREE");
+        await Assert.ThrowsAsync<BusinessException>(() => WipeService.AddAsync([held], Zeros));
+        Assert.Contains("„Schreibschutz aufheben“", DiskService.WhyNot(held), StringComparison.Ordinal);
+        Assert.Equal(0, _data.Helpers);
+
+        // the disk of the system and one that is free are not even asked for
+        Assert.Empty(await WipeService.ReleaseAsync([system, free]));
+        Assert.Empty(_data.Released);
+
+        // between the app's check and the helper's another disk took the number: refused
+        var index = _data.Devices.FindIndex(candidate => candidate.Id == held.Id);
+        _data.Devices[index] = held with { Serial = "OTHER" };
+        Assert.Contains("andere Platte", Assert.Single(await WipeService.ReleaseAsync([held])), StringComparison.Ordinal);
+        Assert.Empty(_data.Released);
+        _data.Devices[index] = held;
+
+        Assert.Empty(await WipeService.ReleaseAsync([held]));
+        Assert.Equal([held.Id], _data.Released);
+        var released = DiskService.Connected.Single(device => device.Id == held.Id);
+        Assert.Equal((false, false, null), (released.IsHeldBack, released.IsReadOnly, DiskService.WhyNot(released)));
+        Assert.Equal(1, _data.Helpers); // one question for rights, the same helper erases afterwards
+        await WipeService.AddAsync([released], Zeros);
+        await TestData.Until(() => IsOver, "done");
+        Assert.Equal(WipeState.Erased, JobOf(released).State);
+        Assert.Equal(1, _data.Helpers);
+    }
+
+    [Fact]
     public async Task The_helper_looks_for_itself_and_refuses_the_system_and_another_disk()
     {
         var device = _data.Connect("SN-1");
