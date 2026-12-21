@@ -17,7 +17,7 @@ stellt für jede ein Löschzertifikat als PDF aus.
 - **SMART-Werte** aller angeschlossenen Platten, auch ohne sie zu löschen: Zustand, Laufzeit, Temperatur, ersetzte und unlesbare Sektoren, Abnutzung und die ganze Tabelle der Platte (SATA, SAS, NVMe)
 - **MatCloud**, wenn du magst: Jedes Zertifikat liegt dann auch in deiner Ablage im Browser
 - **Fortsetzen** nach Neustart, Stromausfall oder gezogenem Kabel, dort wo es stehen blieb
-- **Ehrlich bei Defekten:** Was sich nicht überschreiben oder nicht bestätigen ließ, steht im Protokoll. Eine solche Platte gilt nie als gelöscht.
+- **Ehrlich bei Defekten:** Was sich nicht überschreiben oder nicht bestätigen ließ, steht im Protokoll, mit dem Grund und dem, was du tun kannst. Eine solche Platte gilt nie als gelöscht.
 
 ![Die Warteschlange mit vierzig Platten](docs/images/main-queue-light.png)
 

@@ -167,6 +167,57 @@ public sealed class CertificateTests : IDisposable
         }
     }
 
+    /// <summary>The disks of 21.12.2026: written everywhere, a few KB could not be read back. "Destroy it" alone told neither why nor what else helps.</summary>
+    [AvaloniaFact]
+    public void An_incomplete_disk_says_why_and_what_helps()
+    {
+        const long tb = 4_000_787_030_016;
+        ByteRange[] places = [new(3_768_023_670_784, 4096), new(3_771_924_893_696, 4096)];
+        var bad = SampleData.Jobs().Select(sample => sample.Job).First(candidate => candidate is { State: WipeState.Erased, Method: WipeMethodId.Dod }) with
+        {
+            State = WipeState.Incomplete, Size = tb, Unverified = places, Unreadable = places, HealthAfter = new HealthReport { PendingSectors = 6 },
+        };
+        Assert.Equal("8,00 KB ließen sich nicht zurücklesen. Die Platte meldet selbst 6 defekte Sektoren. Dort können alte Daten stehen.", Texts.Outcome(bad));
+        Assert.Equal("Zerstöre die Platte mechanisch. Oder lösche sie noch einmal mit der Prüfung „Alles zurücklesen“: Beim Schreiben ersetzt sie defekte Sektoren oft durch Reserve.", Texts.WayOut(bad));
+        Assert.Contains("Vermutlich sind dort Sektoren defekt.", Texts.Outcome(bad with { HealthAfter = null, HealthBefore = null }), StringComparison.Ordinal);
+        Assert.Contains("einen defekten Sektor.", Texts.Outcome(bad with { HealthAfter = new HealthReport { PendingSectors = 1 } }), StringComparison.Ordinal);
+
+        // erased by an older version: nobody wrote down why, what the disk told afterwards does
+        var old = bad with { Unreadable = null };
+        Assert.Equal("8,00 KB ließen sich nicht bestätigen. Die Platte meldet selbst 6 defekte Sektoren. Dort können alte Daten stehen.", Texts.Outcome(old));
+        Assert.Equal(Texts.WayOut(bad), Texts.WayOut(old));
+        var unknown = old with { HealthBefore = null, HealthAfter = null };
+        Assert.Equal(("8,00 KB ließen sich nicht bestätigen. Dort können alte Daten stehen.", "Zerstöre die Platte mechanisch."), (Texts.Outcome(unknown), Texts.WayOut(unknown)));
+
+        // read, but something else: at the edge it may be a new partition table, elsewhere the disk does not keep what is written
+        var table = bad with { Unverified = [new ByteRange(0, 20480), new ByteRange(tb - 20480, 20480)], Unreadable = [], HealthAfter = null, HealthBefore = null };
+        Assert.Equal("40,0 KB enthalten etwas anderes, als geschrieben wurde. Dort können alte Daten stehen.", Texts.Outcome(table));
+        Assert.Contains("eine neue Partitionstabelle", Texts.WayOut(table), StringComparison.Ordinal);
+        Assert.StartsWith("Lösche die Platte noch einmal", Texts.WayOut(table with { Unverified = places }), StringComparison.Ordinal);
+
+        // what cannot even be written has no second way, and a disk that is erased needs none
+        Assert.Equal("Zerstöre die Platte mechanisch.", Texts.WayOut(bad with { Unwritten = places }));
+        Assert.Equal("8,00 KB ließen sich nicht überschreiben. Die Platte meldet selbst 6 defekte Sektoren. Dort können alte Daten stehen.", Texts.Outcome(bad with { Unwritten = places })); // told once
+        Assert.Equal("", Texts.WayOut(bad with { State = WipeState.Erased }));
+
+        // it stands on the paper, with the reason for every place, and fits into a notification of Windows
+        using var paper = CertificateSheet.Create([bad with { Unverified = [places[0], new ByteRange(places[1].Start, 8192), new ByteRange(3_900_000_000_000, 4096)] }]);
+        Assert.Contains(paper.Texts, text => text.Contains("Alles zurücklesen", StringComparison.Ordinal));
+        Assert.Equal(["nicht lesbar", "teils nicht lesbar", "anderer Inhalt"], paper.Texts.Where(text => text is "nicht lesbar" or "teils nicht lesbar" or "anderer Inhalt"));
+        using var before = CertificateSheet.Create([old]);
+        Assert.DoesNotContain("Grund", before.Texts);
+        Assert.InRange($"{Texts.Name(bad.Model)} {bad.Serial}: {Texts.Outcome(bad with { Unwritten = [new ByteRange(0, 4096)], Unreadable = [places[0]] })}".Length, 1, 255);
+        if (Environment.GetEnvironmentVariable("THIXSHRED_SCREENSHOTS") is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            for (var page = 0; page < 2; page++)
+            {
+                using var picture = paper.Picture(page, 1.2f);
+                picture.Save(Path.Combine(folder, $"certificate-incomplete-{page + 1}.png"));
+            }
+        }
+    }
+
     [AvaloniaFact]
     public void A_certificate_never_says_more_than_was_done()
     {

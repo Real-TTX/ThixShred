@@ -49,6 +49,10 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
 
     private RangeList _unwritten = new(order.Stand.Unwritten);
     private RangeList _unverified = new(order.Stand.Unverified);
+    private RangeList _unreadable = new(order.Stand.Unreadable);
+
+    /// <summary>A job that an older version began has places of which nobody wrote down why they are not confirmed.</summary>
+    private readonly bool _knowsWhy = order.Stand.Unreadable is not null || order.Stand.Unverified.Count == 0;
     private readonly List<PassRecord> _passes = [.. order.Stand.Passes];
     private WipePhase _phase = order.Method == WipeMethodId.Firmware ? WipePhase.Firmware : order.Stand.Phase;
     private int _pass = order.Stand.Pass;
@@ -65,7 +69,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
     private bool _isPaused;
     private bool _isTooHot;
     private int _failures;
-    private (long Offset, IReadOnlyList<ByteRange> Unwritten, IReadOnlyList<ByteRange> Unverified)? _beforeFailures;
+    private (long Offset, IReadOnlyList<ByteRange> Unwritten, IReadOnlyList<ByteRange> Unverified, IReadOnlyList<ByteRange> Unreadable)? _beforeFailures;
 
     public bool IsPaused => _isPaused;
 
@@ -157,7 +161,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
             return new WipeStand
             {
                 Phase = _phase, Pass = _pass, Offset = _offset, Processed = _processed, ActiveSeconds = _active, PassSeconds = _passSeconds, Passes = [.. _passes],
-                Unwritten = _unwritten.ToList(), Unverified = _unverified.ToList(), Compared = _compared, Retries = _retries, FlushErrors = _flushErrors,
+                Unwritten = _unwritten.ToList(), Unverified = _unverified.ToList(), Unreadable = _knowsWhy ? _unreadable.ToList() : null, Compared = _compared, Retries = _retries, FlushErrors = _flushErrors,
             };
         }
     }
@@ -387,6 +391,10 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
                     if (!TryRead(offset + unit, buffer.Slice(unit, small), isLast: true))
                     {
                         buffer[unit] = (byte)~expected[unit]; // not readable is not proven
+                        lock (_gate)
+                        {
+                            _unreadable.Add(offset + unit, small);
+                        }
                     }
                 }
             }
@@ -545,6 +553,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
                 lock (_gate)
                 {
                     _unverified.Add(place, Unit);
+                    _unreadable.Add(place, Unit);
                 }
 
                 continue;
@@ -581,7 +590,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
 
         if (_failures++ == 0)
         {
-            _beforeFailures = (_offset, _unwritten.ToList(), _unverified.ToList());
+            _beforeFailures = (_offset, _unwritten.ToList(), _unverified.ToList(), _unreadable.ToList());
         }
 
         if (_failures == 1 || (isLast && _failures % SuspiciousFailures == 0))
@@ -601,7 +610,7 @@ internal sealed class WipeEngine(IWipeDisk disk, WipeOrder order, Func<bool> isT
         {
             lock (_gate)
             {
-                (_offset, _unwritten, _unverified) = (before.Offset, new RangeList(before.Unwritten), new RangeList(before.Unverified));
+                (_offset, _unwritten, _unverified, _unreadable) = (before.Offset, new RangeList(before.Unwritten), new RangeList(before.Unverified), new RangeList(before.Unreadable));
             }
         }
 

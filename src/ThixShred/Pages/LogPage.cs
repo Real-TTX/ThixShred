@@ -23,6 +23,7 @@ public sealed class LogPage : UserControl, IShredPage
 
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
+    private readonly InfoBar _reason = new() { Margin = new Avalonia.Thickness(0, 12, 0, 0) };
     private readonly TextBlock _count = new();
     private readonly TextBlock _cloud = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly MatIcon _cloudIcon = new() { Icon = "cloud", Size = 16, VerticalAlignment = VerticalAlignment.Center };
@@ -68,7 +69,7 @@ public sealed class LogPage : UserControl, IShredPage
         var cloud = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _cloudIcon, _cloud, _cloudButton } };
         Content = PageLayout.List(T("Zertifikate", "Certificates"),
             T("Der Nachweis für jede Platte als PDF: Verfahren, Prüfung und SMART-Werte.", "The proof for every disk as a PDF: technique, verification and SMART values."),
-            _toolbar, _message, _table, new ActionBar { Children = { _open, _folder, _save, _table2, _delete } }, _count, top: cloud);
+            _toolbar, _message, PageLayout.WithBelow(_table, _reason), new ActionBar { Children = { _open, _folder, _save, _table2, _delete } }, _count, top: cloud);
         WipeService.Changed += (_, _) => Ui.Post(Show);
         CloudService.StatusChanged += (_, _) => Ui.Post(ShowCloud);
         SettingsService.Changed += (_, _) => Ui.Post(ShowCloud);
@@ -79,6 +80,9 @@ public sealed class LogPage : UserControl, IShredPage
     public DataTable Table => _table;
 
     public InfoBar Message => _message;
+
+    /// <summary>Why the chosen disk is not erased completely, and what helps.</summary>
+    public InfoBar Reason => _reason;
 
     public Button OpenButton => _open;
 
@@ -146,7 +150,7 @@ public sealed class LogPage : UserControl, IShredPage
     private static Control Result(WipeJob job)
     {
         var (icon, colour) = job is { State: WipeState.Erased, HiddenBytes: > 0 } ? ("alert", "Mat.WarningText") : Texts.StateLook(job.State);
-        return Look.State(icon, colour, Texts.State(job.State), Texts.Outcome(job));
+        return Look.State(icon, colour, Texts.State(job.State), Texts.OutcomeAndWayOut(job));
     }
 
     /// <summary>Where the PDF lies: on this computer, in MatCloud. Each with its own picture and words.</summary>
@@ -276,5 +280,6 @@ public sealed class LogPage : UserControl, IShredPage
         _count.Text = chosen > 0 ? F("{0} von {1} ausgewählt", "{0} of {1} selected", chosen, _table.Items.Count) : Texts.Count(_table.Items.Count, T("Eintrag", "entry"), T("Einträge", "entries"));
         _open.IsEnabled = _save.IsEnabled = _table2.IsEnabled = _table.Items.Count > 0;
         _delete.IsEnabled = chosen > 0 && !AccessPolicy.IsConfigurationLocked;
+        _reason.Explain(_table.SelectedItems is [WipeJob only] ? only : null);
     }
 }

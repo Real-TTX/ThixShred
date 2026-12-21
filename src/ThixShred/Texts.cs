@@ -245,20 +245,83 @@ internal static class Texts
         _ => fact.Value,
     };
 
+    /// <summary>What went wrong, why, and what it means. It stands in a notification of Windows, too, which ends after 255 characters.</summary>
     private static string Defects(WipeJob job)
     {
+        // what could not even be written is told once, not again as something that is not confirmed
+        long Beyond(IReadOnlyList<ByteRange> ranges) => ranges.Sum(range => range.Length - range.SharedWith(job.Unwritten));
+        var unverified = Beyond(job.Unverified);
         var parts = new List<string>();
         if (job.Unwritten.Count > 0)
         {
             parts.Add(F("{0} ließen sich nicht überschreiben.", "{0} could not be overwritten.", Ui.FormatSize(job.UnwrittenBytes)));
         }
 
-        if (job.Unverified.Count > 0)
+        if (job.Unreadable is null)
         {
-            parts.Add(F("{0} ließen sich nicht bestätigen.", "{0} could not be confirmed.", Ui.FormatSize(job.UnverifiedBytes)));
+            if (unverified > 0)
+            {
+                parts.Add(F("{0} ließen sich nicht bestätigen.", "{0} could not be confirmed.", Ui.FormatSize(unverified)));
+            }
+        }
+        else
+        {
+            var unreadable = Beyond(job.Unreadable);
+            if (unreadable > 0)
+            {
+                parts.Add(F("{0} ließen sich nicht zurücklesen.", "{0} could not be read back.", Ui.FormatSize(unreadable)));
+            }
+
+            if (unverified > unreadable)
+            {
+                parts.Add(F("{0} enthalten etwas anderes, als geschrieben wurde.", "{0} hold something else than what was written.", Ui.FormatSize(unverified - unreadable)));
+            }
         }
 
-        parts.Add(T("Dort können alte Daten stehen: Zerstöre die Platte mechanisch.", "Old data may be there: destroy the disk physically."));
+        if (job.HasBadSectors)
+        {
+            parts.Add(job.PendingSectors switch
+            {
+                0 => T("Vermutlich sind dort Sektoren defekt.", "Sectors are probably bad there."),
+                1 => T("Die Platte meldet selbst einen defekten Sektor.", "The disk itself reports a bad sector."),
+                var count => F("Die Platte meldet selbst {0} defekte Sektoren.", "The disk itself reports {0} bad sectors.", Ui.FormatCount(count)),
+            });
+        }
+
+        parts.Add(T("Dort können alte Daten stehen.", "Old data may be there."));
         return string.Join(" ", parts);
     }
+
+    /// <summary>What the person can do about a disk that is not erased completely; empty for every other one.</summary>
+    public static string WayOut(WipeJob job)
+    {
+        if (job.State != WipeState.Incomplete)
+        {
+            return "";
+        }
+
+        var destroy = T("Zerstöre die Platte mechanisch.", "Destroy the disk physically.");
+        if (job.Unwritten.Count > 0 || job.Method == WipeMethodId.Firmware || (!job.HasBadSectors && job.Unreadable is null))
+        {
+            return destroy;
+        }
+
+        // "Alles zurücklesen" is the name of the choice: a sample reads a tenth, so there may be more of them
+        if (job.HasBadSectors)
+        {
+            return destroy + " " + F("Oder lösche sie noch einmal mit der Prüfung „{0}“: Beim Schreiben ersetzt sie defekte Sektoren oft durch Reserve.",
+                "Or erase it once more with the verification “{0}”: when it is written to, it often replaces bad sectors by spare ones.", Verify(Verification.Full));
+        }
+
+        return IsAtTheEdge(job)
+            ? T("Betroffen ist nur der Anfang oder das Ende der Platte: Vielleicht hat ein anderes Programm eine neue Partitionstabelle geschrieben, zum Beispiel die Datenträgerverwaltung. Schließe es und lösche die Platte noch einmal.",
+                "Only the beginning or the end of the disk is affected: another program may have written a new partition table, Disk Management for example. Close it and erase the disk once more.")
+            : F("Lösche die Platte noch einmal mit der Prüfung „{0}“. Bleibt es dabei, zerstöre sie mechanisch.", "Erase the disk once more with the verification “{0}”. If it stays like this, destroy it physically.", Verify(Verification.Full));
+    }
+
+    /// <summary>All of it lies where partition tables are: in the first or the last MiB.</summary>
+    private static bool IsAtTheEdge(WipeJob job) => job.Unverified.All(range => range.End <= 1 << 20 || range.Start >= job.Size - (1 << 20));
+
+    /// <summary><see cref="Outcome"/> with the <see cref="WayOut"/>, where there is room for both.</summary>
+    public static string OutcomeAndWayOut(WipeJob job) => $"{Outcome(job)} {WayOut(job)}".TrimEnd();
 }

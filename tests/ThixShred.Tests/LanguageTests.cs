@@ -137,6 +137,16 @@ public sealed partial class LanguageTests : IDisposable
             }
         }
 
+        var incomplete = new WipeJob { State = WipeState.Incomplete, Size = 1L << 40, Unverified = [new ByteRange(0, 4096)] };
+        foreach (var job in new[]
+                 {
+                     incomplete, incomplete with { Unreadable = [] }, incomplete with { Unreadable = [], Size = 1 << 30, Unverified = [new ByteRange(1 << 29, 4096)] }, incomplete with { Unreadable = incomplete.Unverified },
+                     incomplete with { Unreadable = incomplete.Unverified, HealthAfter = new HealthReport { PendingSectors = 1 } }, incomplete with { HealthAfter = new HealthReport { PendingSectors = 2 } },
+                 })
+        {
+            yield return Texts.OutcomeAndWayOut(job);
+        }
+
         foreach (var phase in Enum.GetValues<WipePhase>())
         {
             yield return Texts.Step(new WipeJob { Phase = phase, Method = WipeMethodId.Dod }) + Texts.Step(new WipeJob { Phase = phase });

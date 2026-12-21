@@ -504,7 +504,7 @@ public static class WipeService
                     Stand = new WipeStand
                     {
                         Phase = job.Phase, Pass = job.Pass, Offset = job.Offset, Processed = job.Processed, ActiveSeconds = job.ActiveSeconds, PassSeconds = job.PassSeconds, Passes = job.Passes,
-                        Unwritten = job.Unwritten, Unverified = job.Unverified, Compared = job.Compared, Retries = job.Retries, FlushErrors = job.FlushErrors,
+                        Unwritten = job.Unwritten, Unverified = job.Unverified, Unreadable = job.Unreadable, Compared = job.Compared, Retries = job.Retries, FlushErrors = job.FlushErrors,
                     },
                 });
                 running++;
@@ -689,7 +689,7 @@ public static class WipeService
         return job with
         {
             Phase = stand.Phase, Pass = stand.Pass, Offset = stand.Offset, Processed = stand.Processed, ActiveSeconds = stand.ActiveSeconds, PassSeconds = stand.PassSeconds, Passes = stand.Passes,
-            Unwritten = stand.Unwritten, Unverified = stand.Unverified, Compared = stand.Compared, Retries = stand.Retries, FlushErrors = stand.FlushErrors, Fraction = fraction,
+            Unwritten = stand.Unwritten, Unverified = stand.Unverified, Unreadable = stand.Unreadable, Compared = stand.Compared, Retries = stand.Retries, FlushErrors = stand.FlushErrors, Fraction = fraction,
             Curve = With(job.Curve, fraction, speed), Heat = With(job.Heat, fraction, temperature ?? 0),
         };
     }

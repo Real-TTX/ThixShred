@@ -16,6 +16,13 @@ public static class PageLayout
 {
     public static readonly Thickness PageMargin = new(28, 22, 28, 20);
 
+    /// <summary>A table with a message below it: when the message comes, the table gets shorter and its rows stay where they are.</summary>
+    public static Control WithBelow(Control table, InfoBar below)
+    {
+        DockPanel.SetDock(below, Dock.Bottom);
+        return new DockPanel { Children = { below, table } };
+    }
+
     /// <summary>A list page.</summary>
     public static Grid List(string title, string intro, Control? toolbar, InfoBar message, Control table, ActionBar actions, TextBlock? count = null, Control? top = null)
     {

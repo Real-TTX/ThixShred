@@ -161,6 +161,7 @@ public sealed class EngineTests
         var engine = Engine(disk, Order(WipeMethodId.Random));
         engine.Run(CancellationToken.None);
         Assert.Equal([new ByteRange(keeps / 4096 * 4096, 4096)], engine.Stand().Unverified);
+        Assert.Empty(engine.Stand().Unreadable!); // it was read, it held something else
     }
 
     [Fact]
@@ -210,7 +211,19 @@ public sealed class EngineTests
         var engine = Engine(disk, Order(WipeMethodId.Zeros));
         engine.Run(CancellationToken.None);
         Assert.Equal([new ByteRange(8 << 20, 4096)], engine.Stand().Unverified);
+        Assert.Equal(engine.Stand().Unverified, engine.Stand().Unreadable);
         Assert.Empty(engine.Stand().Unwritten);
+    }
+
+    [Fact]
+    public void A_job_that_an_older_version_began_does_not_guess_why()
+    {
+        var disk = new MemoryDisk(Size);
+        Engine(disk, Order(WipeMethodId.Zeros, Verification.None)).Run(CancellationToken.None);
+        var stand = new WipeStand { Phase = WipePhase.Verify, Pass = 0, Offset = Size, Unverified = [new ByteRange(4096, 4096)] };
+        var engine = Engine(disk, Order(WipeMethodId.Zeros, stand: stand));
+        engine.Run(CancellationToken.None);
+        Assert.Equal((1, true), (engine.Stand().Unverified.Count, engine.Stand().Unreadable is null));
     }
 
     [Fact]

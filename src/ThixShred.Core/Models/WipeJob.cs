@@ -68,6 +68,9 @@ public sealed record ByteRange(long Start, long Length)
 {
     [JsonIgnore]
     public long End => Start + Length;
+
+    /// <summary>How much of it lies in those (sorted and joined, so none of them counts twice).</summary>
+    public long SharedWith(IReadOnlyList<ByteRange> others) => others.Sum(other => Math.Max(0, Math.Min(other.End, End) - Math.Max(other.Start, Start)));
 }
 
 /// <summary>A pass (or the verification) that is done.</summary>
@@ -155,6 +158,11 @@ public sealed record WipeJob
     /// <summary>Parts that could not be read back, or held something else than what was written.</summary>
     public IReadOnlyList<ByteRange> Unverified { get; init; } = [];
 
+    /// <summary>
+    /// The part of <see cref="Unverified"/> that the disk could not read: its sectors are bad. The rest was read and held something else. Null: not known, the disk was erased before 21.12.2026.
+    /// </summary>
+    public IReadOnlyList<ByteRange>? Unreadable { get; init; }
+
     /// <summary>Bytes the verification compared.</summary>
     public long Compared { get; init; }
 
@@ -232,6 +240,18 @@ public sealed record WipeJob
 
     [JsonIgnore]
     public long UnverifiedBytes => Unverified.Sum(range => range.Length);
+
+    /// <summary>Null: not known (<see cref="Unreadable"/>).</summary>
+    [JsonIgnore]
+    public long? UnreadableBytes => Unreadable?.Sum(range => range.Length);
+
+    /// <summary>Sectors the disk itself could not read any more, as it said last.</summary>
+    [JsonIgnore]
+    public long PendingSectors => (HealthAfter ?? HealthBefore)?.PendingSectors ?? 0;
+
+    /// <summary>What went wrong comes from bad sectors, not from somebody who wrote to the disk meanwhile. A job that does not know why is judged by what the disk told afterwards.</summary>
+    [JsonIgnore]
+    public bool HasBadSectors => Unwritten.Count > 0 || UnreadableBytes > 0 || (Unverified.Count > 0 && Unreadable is null && PendingSectors > 0);
 
     /// <summary>The number on the certificate ("TS-20261219-1A2B3C4D"): the day and the beginning of the job's own number, so it never changes.</summary>
     [JsonIgnore]

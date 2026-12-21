@@ -35,6 +35,7 @@ public sealed class QueuePage : UserControl, IShredPage
     private readonly ListBox _wall = new() { SelectionMode = SelectionMode.Multiple };
     private readonly Button _view = PageLayout.Button("grid", "");
     private readonly InfoBar _message = new();
+    private readonly InfoBar _reason = new() { Margin = new Avalonia.Thickness(0, 12, 0, 0) };
     private readonly Button _pause = PageLayout.Button("pause", T("Anhalten", "Pause"));
     private readonly Button _continue = PageLayout.Button("play", T("Fortsetzen", "Continue"));
     private readonly Button _front = PageLayout.Button("arrow-up", T("Als Nächste", "Next up"));
@@ -99,7 +100,7 @@ public sealed class QueuePage : UserControl, IShredPage
         _cancel.Click += async (_, _) => await CancelAsync();
 
         var tiles = new TilePanel { MinTileWidth = 160, Children = { _speed, _running, _done, _rest } };
-        Content = PageLayout.List(T("Warteschlange", "Queue"), "", _toolbar, _message, new Panel { Children = { _table, _wall } }, new ActionBar { Children = { _pause, _continue, _front, _certificate, _clear, _cancel } },
+        Content = PageLayout.List(T("Warteschlange", "Queue"), "", _toolbar, _message, PageLayout.WithBelow(new Panel { Children = { _table, _wall } }, _reason), new ActionBar { Children = { _pause, _continue, _front, _certificate, _clear, _cancel } },
             top: new StackPanel { Spacing = 12, Children = { tiles, _progress } });
         WipeService.Changed += (_, _) => Ui.Post(Show);
         WipeService.ProgressChanged += (_, _) => Ui.Post(ShowProgress);
@@ -120,6 +121,9 @@ public sealed class QueuePage : UserControl, IShredPage
     public ListToolbar Toolbar => _toolbar;
 
     public InfoBar Message => _message;
+
+    /// <summary>Why the chosen disk is not erased completely, and what helps.</summary>
+    public InfoBar Reason => _reason;
 
     public ComboBox LimitBox => _limit;
 
@@ -354,6 +358,7 @@ public sealed class QueuePage : UserControl, IShredPage
     {
         var chosen = Chosen();
         var hasChoice = Selected().Count > 0;
+        _reason.Explain(hasChoice && chosen is [var only] ? only : null);
         _pause.IsEnabled = chosen.Any(job => job.State == WipeState.Running);
         _continue.IsEnabled = !AccessPolicy.IsWipingDisabled && chosen.Any(job => job.State is WipeState.Paused or WipeState.Interrupted);
         _front.IsEnabled = hasChoice && chosen.Any(job => job.State == WipeState.Waiting);

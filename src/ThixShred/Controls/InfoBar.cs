@@ -62,6 +62,21 @@ public sealed class InfoBar : Border
         IsVisible = true;
     }
 
+    /// <summary>
+    /// Below a list: why the one disk that is chosen is not erased completely, and what helps. It stands below, so the rows stay under the mouse when it comes (a double click opens a certificate).
+    /// </summary>
+    internal void Explain(Core.Models.WipeJob? job)
+    {
+        if (job is { State: Core.Models.WipeState.Incomplete })
+        {
+            Show(Texts.OutcomeAndWayOut(job), InfoSeverity.Error);
+        }
+        else
+        {
+            Hide();
+        }
+    }
+
     /// <summary>A button beside the message that is shown ("Im Ordner zeigen"); the next message takes it away.</summary>
     public void ShowAction(string text, Action action)
     {

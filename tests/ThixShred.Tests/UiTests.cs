@@ -325,6 +325,50 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void A_disk_that_is_not_erased_completely_says_why_below_the_list()
+    {
+        using var data = new TestData();
+        var bad = data.Connect("SN-BAD");
+        var good = data.Connect("SN-GOOD");
+        data.Contents[bad.Id].Before = (what, offset, length) =>
+        {
+            if (what == "read" && offset <= 8 << 20 && offset + length > 8 << 20)
+            {
+                throw new IOException("CRC error");
+            }
+        };
+        data.Health[bad.Id] = new HealthReport { PowerOnHours = 92_084, PendingSectors = 6 }.Judge();
+        var window = Open();
+        Wait(window, WipeService.AddAsync([bad, good], new WipePlan(WipeMethodId.Zeros, Verification.Full)));
+        window.ShowQueue();
+        WaitUntil(window, () => WipeService.History.Count == 2);
+        Settle(window);
+        var queue = window.QueuePage;
+        Assert.False(queue.Reason.IsVisible);
+        queue.Table.Select([queue.Table.Items.Cast<QueueRow>().Single(row => row.Job.Serial == "SN-BAD")]);
+        Settle(window);
+        Assert.True(queue.Reason.IsVisible);
+        Assert.StartsWith("4,00 KB ließen sich nicht zurücklesen. Die Platte meldet selbst 6 defekte Sektoren.", queue.Reason.Text, StringComparison.Ordinal);
+        Assert.Contains("Alles zurücklesen", queue.Reason.Text, StringComparison.Ordinal);
+        Save(window, "queue-incomplete");
+        queue.Table.Select([queue.Table.Items.Cast<QueueRow>().Single(row => row.Job.Serial == "SN-GOOD")]);
+        Settle(window);
+        Assert.False(queue.Reason.IsVisible);
+
+        window.ShowLog();
+        Settle(window);
+        var log = window.LogPage;
+        log.Table.Select([log.Table.Items.Cast<WipeJob>().Single(job => job.Serial == "SN-BAD")]);
+        Settle(window);
+        Assert.Equal((true, true), (log.Reason.IsVisible, log.Reason.Text?.Contains("Alles zurücklesen", StringComparison.Ordinal)));
+        Save(window, "log-incomplete");
+        log.Table.Select([]);
+        Settle(window);
+        Assert.False(log.Reason.IsVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void A_protected_disk_cannot_be_chosen_for_erasing()
     {
         using var data = new TestData();

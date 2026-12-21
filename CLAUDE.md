@@ -20,7 +20,8 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 - **`DiskService.WhyNot` is the one place with the rules** (system, protected, write-protected, in the queue already, policy). The pages ask it, `WipeService` asks it again before and after the UAC question.
 - **A job belongs to the disk that was confirmed.** Unplugged, even for a moment, it becomes `Interrupted` and goes on only when the person says so – and only when the bytes it wrote are on the disk (`WipeEngine.GoOn`),
   because docks exist that report one serial number for every disk. It never begins anew by itself.
-- **Nothing that went wrong is ever called erased.** What could not be written is `Unwritten`, what could not be read back or held something else is `Unverified`; with either the state is `Incomplete`. The certificate claims
+- **Nothing that went wrong is ever called erased.** What could not be written is `Unwritten`, what could not be read back or held something else is `Unverified`; with either the state is `Incomplete`.
+  `Unreadable` is the part of `Unverified` that could not be read (null: erased before 21.12.2026, nobody wrote it down). The certificate claims
   Clear or Purge only for `Erased`, calls a sample a sample (`CertificateSheet.Proof`) and tells what overwriting cannot reach (`AddLimits`). Papers of the demo carry "DEMO" across every page and never go to MatCloud.
 - **Reading SMART never writes.** `SmartReader` may send only INQUIRY, SMART READ DATA / READ THRESHOLDS, LOG SENSE and READ DEFECT DATA (`SmartTests.Only_reading_commands_are_ever_sent`).
   `HiddenAreaReader` may send only IDENTIFY DEVICE, READ NATIVE MAX ADDRESS (EXT), GET NATIVE MAX ADDRESS EXT (78h/0000h) and DEVICE CONFIGURATION IDENTIFY (B1h/C2h): their neighbours change the disk for good
@@ -73,6 +74,9 @@ src/ThixShred           pages DisksPage (boxes to tick, the health of every disk
   `FillPortable` is the reference; the tests compare both on x64 and ARM.
 - **A defect** is narrowed down 4 MiB → 64 KiB → 4 KiB. A failure is only a defect while the disk is listed and answers somewhere; else what looked like defects since the last success is taken back and the job is
   `Interrupted`. Too many defects (1000 places, 64 MiB, an hour) end it.
+- **An incomplete disk says why and what helps:** `Texts.Outcome` is the cause and what it means (short: it stands in a notification of Windows, 255 characters), `Texts.WayOut` what the person can do. Bad sectors
+  (`WipeJob.HasBadSectors`): destroy it, or erase it once more and read everything back, because a disk often replaces bad sectors when it is written to. Other contents at the edge of the disk: a new partition table.
+  What cannot be written: destroy it. Both stand on the certificate and below the lists (`InfoBar.Explain`; below, so that no row moves away under a double click).
 - **Windows:** volumes are locked and dismounted (the handles stay open), then the partitions are deleted: without them Windows mounts nothing again. **macOS:** `diskutil unmountDisk force`, then `/dev/rdiskN`.
 - **NVMe Sanitize:** `IOCTL_STORAGE_REINITIALIZE_MEDIA` (0x002D9640, builds from 20348): crypto erase, else block erase. It returns no proof, so 2000 blocks are read before and after; one that is still the same means
   `NotErased`. ATA Secure Erase and Sanitize are only let through in WinPE, so SATA SSDs are overwritten.
@@ -123,5 +127,7 @@ src/ThixShred           pages DisksPage (boxes to tick, the health of every disk
 
 Verified on 19.12.2026: the whole way on macOS with an attached disk image on the Mac mini (a FAT32 volume with 60,000 markers; afterwards every byte of the raw file is zero), and the
 SMART values of one NVMe SSD on Windows without administrator rights. The Windows way on a virtual disk of 96 MB with two mounted volumes and an open file (`wipe-check.yml`: 160,000 markers
-before, none after, every byte zero). Not verified yet: real disks of any kind, docks and controllers, the UAC start of the helper, the password dialog of macOS, NVMe Sanitize on a real SSD, the resting of hot disks with
-real temperatures, SMART and the search for hidden areas through ATA and SCSI pass-through (SATA, docks, SAS) on real hardware, the upload with a real account (matcloud.info knows the app id since 19.12.2026, contract 1.40.0 and MatDrive.Module 1.10.0; its tests put a file there as `shred`).
+before, none after, every byte zero). Verified on 21.12.2026 by Matthias: 23 real SATA hard disks of 4 TB (Seagate, WD) at once behind the
+SAS controller of a server (Windows Server 2022, version 0.1.17), random data and a sample, about 7 to 11 hours, with SMART tables and temperatures. 18 erased; five old WD Red (90,000 hours and more) incomplete, with 4 to 20 KB
+that could not be read back and new pending sectors in their SMART values. HPA/DCO could not be asked behind that controller. Not verified yet: SSDs, docks, the UAC start of the helper, the password dialog of macOS, NVMe Sanitize on a real SSD, the resting of hot disks with
+real temperatures, SMART of real SAS disks and through docks, the search for hidden areas on real hardware, the upload with a real account (matcloud.info knows the app id since 19.12.2026, contract 1.40.0 and MatDrive.Module 1.10.0; its tests put a file there as `shred`).

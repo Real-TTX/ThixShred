@@ -53,6 +53,9 @@ internal sealed record WipeStand
 
     public IReadOnlyList<ByteRange> Unverified { get; init; } = [];
 
+    /// <summary>The part of <see cref="Unverified"/> that could not be read; null: an older version did not write down why.</summary>
+    public IReadOnlyList<ByteRange>? Unreadable { get; init; }
+
     public long Compared { get; init; }
 
     public int Retries { get; init; }

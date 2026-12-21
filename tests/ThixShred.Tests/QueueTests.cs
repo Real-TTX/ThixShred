@@ -314,6 +314,13 @@ public sealed class QueueTests : IDisposable
     {
         var device = _data.Connect("SN-1", mountPoint: "E:");
         _data.Contents[device.Id].DefectAt = 5 << 20;
+        _data.Contents[device.Id].Before = (what, offset, length) =>
+        {
+            if (what == "read" && offset <= 8 << 20 && offset + length > 8 << 20)
+            {
+                throw new IOException("CRC error");
+            }
+        };
         _data.Health[device.Id] = new HealthReport { ReallocatedSectors = 7, PowerOnHours = 9 }.Judge();
         var done = new TaskCompletionSource<QueueSummary>();
         WipeService.QueueEnded += OnEnded;
@@ -324,6 +331,10 @@ public sealed class QueueTests : IDisposable
         var job = JobOf(device);
         Assert.Equal((WipeState.Incomplete, 4096L, 7L, "E: Daten"), (job.State, job.UnwrittenBytes, job.HealthBefore!.ReallocatedSectors, job.Contents));
         Assert.Null(WipeService.LastErased(device));
+        Assert.Equal((4096L, true), (job.UnreadableBytes, job.HasBadSectors));
+        ShredStore.Close();
+        WipeService.Reset();
+        Assert.Equal(4096L, WipeService.History.Single().UnreadableBytes);
 
         WipeService.ClearFinished();
         Assert.Empty(WipeService.Queue);

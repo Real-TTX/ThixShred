@@ -270,7 +270,7 @@ internal static class CertificateSheet
     {
         var isErased = job.State == WipeState.Erased;
         var day = (job.Finished ?? AppClock.UtcNow).ToLocalTime().ToString(IsGerman ? "d.\u00a0MMMM\u00a0yyyy" : "MMMM\u00a0d,\u00a0yyyy", Culture);
-        var statement = !isErased ? T("Dieser Datenträger ist NICHT sicher gelöscht.", "This medium is NOT securely erased.") + "\n" + Texts.Outcome(job)
+        var statement = !isErased ? T("Dieser Datenträger ist NICHT sicher gelöscht.", "This medium is NOT securely erased.") + "\n" + Texts.OutcomeAndWayOut(job)
             : job.Method == WipeMethodId.Firmware
                 ? F("Hiermit wird bestätigt, dass sich der unten genannte Datenträger am {0} vollständig selbst gelöscht hat, auch in seinen Reservebereichen.", "This is to certify that the medium named below completely erased itself on {0}, including its spare areas.", day)
                 : F("Hiermit wird bestätigt, dass alle ansprechbaren Bereiche des unten genannten Datenträgers am {0} überschrieben wurden. {1}", "This is to certify that every addressable area of the medium named below was overwritten on {0}. {1}", day, Proof(job));
@@ -421,7 +421,7 @@ internal static class CertificateSheet
     private static void AddRecord(PaperPages pages, WipeJob job)
     {
         pages.Text(T("Technisches Protokoll", "Technical record"), PaperStyle.Title, 8);
-        pages.Callout(job.State == WipeState.Erased ? Texts.Outcome(job) : T("Diese Platte ist NICHT sicher gelöscht.", "This disk is NOT securely erased.") + " " + Texts.Outcome(job), isGood: job.State == WipeState.Erased && job.HiddenBytes == 0);
+        pages.Callout(job.State == WipeState.Erased ? Texts.Outcome(job) : T("Diese Platte ist NICHT sicher gelöscht.", "This disk is NOT securely erased.") + " " + Texts.OutcomeAndWayOut(job), isGood: job.State == WipeState.Erased && job.HiddenBytes == 0);
 
         Facts(pages, T("Datenträger", "Medium"),
             (T("Modell", "Model"), Texts.Name(job.Model)), (T("Seriennummer", "Serial number"), Dash(job.Serial)), (T("Anschluss und Art", "Connection and kind"), Texts.Kind(job.Bus, job.IsSolidState)),
@@ -459,7 +459,7 @@ internal static class CertificateSheet
 
         AddLimits(pages, job);
         Ranges(pages, T("Nicht überschriebene Stellen", "Places that were not overwritten"), job.Unwritten);
-        Ranges(pages, T("Nicht bestätigte Stellen", "Places that were not confirmed"), job.Unverified);
+        Ranges(pages, T("Nicht bestätigte Stellen", "Places that were not confirmed"), job.Unverified, job.Unreadable is { } unreadable ? range => Why(range, unreadable) : null);
         Facts(pages, T("Bearbeitung", "Handling"), (T("Gelöscht von", "Erased by"), job.Operator), (T("Organisation", "Organization"), OnOneLine(job.Performer)), (T("Kunde", "Customer"), OnOneLine(job.Customer)), (T("Notiz", "Note"), job.Note));
     }
 
@@ -620,7 +620,15 @@ internal static class CertificateSheet
         }
     }
 
-    private static void Ranges(PaperPages pages, string heading, IReadOnlyList<ByteRange> ranges)
+    private static string Why(ByteRange range, IReadOnlyList<ByteRange> unreadable) => range.SharedWith(unreadable) switch
+    {
+        0 => T("anderer Inhalt", "other contents"),
+        var bytes when bytes == range.Length => T("nicht lesbar", "not readable"),
+        _ => T("teils nicht lesbar", "partly not readable"),
+    };
+
+    /// <param name="why">The reason for each of them; null: there is only one, or nobody wrote it down.</param>
+    private static void Ranges(PaperPages pages, string heading, IReadOnlyList<ByteRange> ranges, Func<ByteRange, string>? why = null)
     {
         if (ranges.Count == 0)
         {
@@ -628,8 +636,13 @@ internal static class CertificateSheet
         }
 
         pages.Heading(heading);
-        pages.Table([new PaperColumn(T("Beginnt bei Byte", "Begins at byte"), 40, PaperStyle.Mono), new PaperColumn(T("Länge", "Length"), 30)],
-            ranges.Take(MaximumRanges).Select(range => (IReadOnlyList<string>)[Ui.FormatCount(range.Start), Ui.FormatSize(range.Length)]));
+        var columns = new List<PaperColumn> { new(T("Beginnt bei Byte", "Begins at byte"), 40, PaperStyle.Mono), new(T("Länge", "Length"), 30) };
+        if (why is not null)
+        {
+            columns.Add(new PaperColumn(T("Grund", "Reason"), 30));
+        }
+
+        pages.Table(columns, ranges.Take(MaximumRanges).Select(range => (IReadOnlyList<string>)[Ui.FormatCount(range.Start), Ui.FormatSize(range.Length), .. why is null ? Array.Empty<string>() : [why(range)]]));
         if (ranges.Count > MaximumRanges)
         {
             pages.Text(F("und {0} weitere Stellen", "and {0} more places", ranges.Count - MaximumRanges), PaperStyle.Small);

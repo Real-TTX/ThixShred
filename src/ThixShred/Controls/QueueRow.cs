@@ -72,7 +72,7 @@ internal sealed class QueueRow(WipeJob job)
             left.Use(TextBlock.ForegroundProperty, isRunning && !needsLook ? "Mat.Text" : colour);
             right.Text = isRunning && Live.RemainingSeconds is { } seconds ? $"{Texts.Percent(Job.Fraction)} · {Texts.Duration(seconds)}" : Job.IsActive ? Texts.Percent(Job.Fraction)
                 : Job.IsFinished && Job.ActiveSeconds > 0 ? Texts.Duration(Job.ActiveSeconds) : "";
-            ToolTip.SetTip(head, $"{Job.Model}\n{Texts.Method(Job.Method)}\n{(Job.IsActive ? Texts.Step(Job) : Job.State == WipeState.Waiting ? Texts.State(Job.State) : Texts.Outcome(Job))}");
+            ToolTip.SetTip(head, $"{Job.Model}\n{Texts.Method(Job.Method)}\n{(Job.IsActive ? Texts.Step(Job) : Job.State == WipeState.Waiting ? Texts.State(Job.State) : Texts.OutcomeAndWayOut(Job))}");
         });
     }
 
@@ -110,7 +110,7 @@ internal sealed class QueueRow(WipeJob job)
             detail.Text = Job.IsFinished || Job.State == WipeState.Interrupted ? Texts.Outcome(Job)
                 : hasDefects ? F("{0} lassen sich nicht beschreiben", "{0} cannot be written", Ui.FormatSize(Job.UnwrittenBytes)) : Texts.Method(Job.Method);
             detail.Use(TextBlock.ForegroundProperty, hasDefects || Job.State is WipeState.Incomplete or WipeState.Failed ? "Mat.DangerText" : "Mat.TextMuted");
-            ToolTip.SetTip(detail, detail.Text);
+            ToolTip.SetTip(detail, Job.IsFinished ? Texts.OutcomeAndWayOut(Job) : detail.Text);
         });
     }
 
