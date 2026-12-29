@@ -450,7 +450,7 @@ public sealed class UiTests
 
         using (var good = Reports.CertificateSheet.Create([jobs.First(job => job is { State: WipeState.Erased, Method: WipeMethodId.Dod })]))
         {
-            Assert.Equal(5, good.Count);
+            Assert.InRange(good.Count, 5, OperatingSystem.IsLinux() ? 6 : 5); // Linux has no Segoe UI: its font is wider
             Assert.Contains("Löschzertifikat", good.Texts);
             Assert.Contains("GELÖSCHT", good.Texts);
             Assert.Contains(good.Texts, text => text.StartsWith("Nr. TS-", StringComparison.Ordinal));

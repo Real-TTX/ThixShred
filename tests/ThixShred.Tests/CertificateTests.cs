@@ -284,7 +284,7 @@ public sealed class CertificateTests : IDisposable
             Assert.True(all.Contains(text, StringComparison.Ordinal), $"missing: {text}");
         }
 
-        Assert.Equal(5, pages.Count);
+        Assert.InRange(pages.Count, 5, OperatingSystem.IsLinux() ? 6 : 5); // Linux has no Segoe UI: its font is wider
     }
 
     [AvaloniaFact]
