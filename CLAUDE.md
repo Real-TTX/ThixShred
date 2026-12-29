@@ -5,7 +5,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 ## What ThixShred is
 
 **Erases hard disks and SSDs so that nobody gets at the data any more**, many at once (the case it was made for: forty disks at one computer), with a queue, the speed of every disk, verification, the SMART values and a
-certificate (PDF) for each. Windows and macOS.
+certificate (PDF) for each. Windows, macOS and Linux.
 
 Stack: **.NET 10**, C#, **Avalonia 11.3** with **MatDesktop** (toolkit of MatDesign, a copy), SQLite. The app follows MatDesign's rules DESK, TRAY and SETUP. The scaffolding (setup, updates, autostart, tray, self
 test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code and comments English. Connected to MatCloud (app id `shred`, contract 1.40.0): certificates go into the person's Drive.
@@ -50,6 +50,11 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
 - `ThixShred.exe --demo`: forty simulated disks, a queue and log of its own (temp folder). Real disks are not even listed.
 - Snapshots: `dotnet run --project src/ThixShred -- --snapshot docs/images [--language en]` (SampleData, pinned clock). A new page: add it to `Snapshot.cs` and look at it.
 - `ThixShred.exe --self-test <report>` checks the published, trimmed program; CI runs it.
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `ThixShred-linux-x64.tar.gz` with its `install.sh` (no root,
+  `~/.local/opt/ThixShred`; the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on
+  an empty desktop in the CI job `linux`. `LinuxWiping` erases with the rights of `pkexec`; SMART values come from `smartctl` when
+  it is installed. The three scripts and `LinuxApp.cs`, `LinuxDisks.cs` are COPIES from MatLauncher (`tools/linux`; package,
+  places and limits: its docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../ThixShred`.
 - `THIXSHRED_DATA_DIR=<folder>` runs an instance of its own. Icons: `node tools/render-icon.mjs` (needs ../Matthix.Apps).
 - MatDesktop (`src/ThixShred/MatDesktop`) is a COPY from MatDesign: never edit it here (`UiTests.The_copy_of_MatDesktop_is_unchanged`).
 
@@ -125,7 +130,7 @@ src/ThixShred           pages DisksPage (boxes to tick, the health of every disk
 ## Versioning, branches, CI
 
 - `main` = release, `dev` = nightly; `Directory.Build.props` holds major/minor. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no "generated with" lines.**
-- `.github/workflows/desktop.yml`: Windows (test, publish, self test), macOS on the Mac mini (pull requests on GitHub's), publish (update manifest, rolling releases). The update check of an installed app reads the
+- `.github/workflows/desktop.yml`: Windows (test, publish, self test), macOS on the Mac mini (pull requests on GitHub's), Linux (test, publish linux-x64, `package-linux.sh` → tar.gz, `smoke-linux.sh`), publish (update manifest, rolling releases). The update check of an installed app reads the
   releases anonymously: it only works while the repository is public.
 
 ## Verified, and not
