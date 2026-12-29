@@ -368,3 +368,4 @@ jobs:
           for arch in arm64 x64; do cp "ThixShred-macOS-${arch}.dmg" "ThixShred-${version}-macOS-${arch}.dmg"; done
           gh release create "v${version}" --target "$GITHUB_SHA" --title "ThixShred ${version}" --generate-notes \
             "ThixShredSetup-${version}.exe" "ThixShred-${version}-macOS-arm64.dmg" "ThixShred-${version}-macOS-x64.dmg"
+          gh release upload "v${version}" *-linux-x64.tar.gz
