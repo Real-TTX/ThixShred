@@ -2,7 +2,7 @@
 
 # ThixShred
 
-Festplatten und SSDs sicher löschen, viele gleichzeitig, für Windows und macOS (C#, Avalonia mit MatDesktop). Platten auswählen, Verfahren wählen, bestätigen: ThixShred überschreibt sie, prüft das Ergebnis und
+Festplatten und SSDs sicher löschen, viele gleichzeitig, für Windows, macOS und Linux (C#, Avalonia mit MatDesktop). Platten auswählen, Verfahren wählen, bestätigen: ThixShred überschreibt sie, prüft das Ergebnis und
 stellt für jede ein Löschzertifikat als PDF aus.
 
 - **Viele auf einmal:** 40 Platten und mehr laufen gleichzeitig, jede für sich. Eine langsame oder defekte hält die anderen nicht auf.
@@ -106,6 +106,7 @@ Die Pakete liegen unter [Releases](https://github.com/Real-TTX/ThixShred/release
 - **Windows:** `ThixShredSetup.exe` installiert ThixShred ohne Administratorrechte für dein Benutzerkonto nach `%LocalAppData%\Programs\ThixShred`. Die Exe ist zugleich ihr eigenes Setup. Erst beim Löschen fragt
   Windows einmal nach Administratorrechten.
 - **macOS:** `ThixShred-macOS-arm64.dmg` (Apple Silicon) oder `ThixShred-macOS-x64.dmg` (Intel) öffnen und ThixShred in „Programme“ ziehen.
+- **Linux** (x64): `ThixShred-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder.
 
 Ohne Fenster: `ThixShredSetup.exe --quiet [--autostart=yes] [--minimize-to-tray=yes]`, `--update`, `ThixShred.exe --uninstall [--quiet]`.
 
