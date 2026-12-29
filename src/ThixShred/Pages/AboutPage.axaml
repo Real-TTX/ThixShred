@@ -16,7 +16,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Thix" /><Run Text="Shred" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="{mat:T Platten sicher löschen für Windows und macOS, Secure disk erasure for Windows and macOS}" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T 'Platten sicher löschen für Windows, macOS und Linux', 'Secure disk erasure for Windows, macOS and Linux'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
