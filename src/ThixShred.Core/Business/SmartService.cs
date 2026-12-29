@@ -130,8 +130,8 @@ public static class SmartService
         {
             _isDeclined = true;
             Changed?.Invoke(null, EventArgs.Empty);
-            throw new BusinessException(T("Ohne Administratorrechte verrät die Platte nur, was Windows von ihr weiß. Es wurde nichts verändert.",
-                "Without administrator rights the disk only tells what Windows knows of it. Nothing was changed."));
+            throw new BusinessException(T("Ohne Administratorrechte verrät die Platte nur, was das System von ihr weiß. Es wurde nichts verändert.",
+                "Without administrator rights the disk only tells what the system knows of it. Nothing was changed."));
         }
     }
 
