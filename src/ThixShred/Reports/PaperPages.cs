@@ -66,7 +66,7 @@ public sealed class PaperPages : IDisposable
 
     public PaperPages()
     {
-        var (sans, mono) = OperatingSystem.IsMacOS() ? ("Helvetica Neue", "Menlo") : ("Segoe UI", "Consolas");
+        var (sans, mono) = OperatingSystem.IsMacOS() ? ("Helvetica Neue", "Menlo") : OperatingSystem.IsLinux() ? (MatDesktop.MatFonts.Sans, MatDesktop.MatFonts.Mono) : ("Segoe UI", "Consolas");
         using var strong = new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
         SKPaint Paint(string family, float size, SKColor colour, bool isBold = false) => Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = SKTypeface.FromFamilyName(family, isBold ? strong : SKFontStyle.Normal) });
         _paints = new Dictionary<PaperStyle, SKPaint>
