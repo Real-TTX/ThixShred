@@ -72,7 +72,7 @@ internal static class ElevatedHelper
     private static string WithoutRights => T("Ohne Administratorrechte kann ThixShred keine Platte löschen. Es wurde nichts verändert.",
         "Without administrator rights ThixShred cannot erase a disk. Nothing was changed.");
 
-    /// <summary>Windows asks (UAC), macOS wants the password. Throws Win32Exception 1223 when declined.</summary>
+    /// <summary>Windows asks (UAC), macOS and Linux want the password. Throws Win32Exception 1223 when declined.</summary>
     private static Process? Start(string pipeName)
     {
         var program = Environment.ProcessPath ?? throw new InvalidOperationException("The program path is unknown.");
@@ -88,6 +88,11 @@ internal static class ElevatedHelper
             start.ArgumentList.Add(WiperHost.Argument);
             start.ArgumentList.Add(pipeName);
             return Process.Start(start);
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            return Infrastructure.Disks.LinuxDisks.StartAsRoot(WiperHost.Argument, pipeName);
         }
 
         var prompt = T("ThixShred möchte Platten löschen.", "ThixShred wants to erase disks.");

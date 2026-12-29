@@ -40,6 +40,10 @@ internal static class HostReader
             {
                 facts.AddRange(ParseProfiler(ProcessRunner.Run("/usr/sbin/system_profiler", ["SPHardwareDataType", "-json"], TimeSpan.FromSeconds(20)).Output));
             }
+            else if (OperatingSystem.IsLinux())
+            {
+                facts.AddRange(ReadFirmware());
+            }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception or EntryPointNotFoundException)
         {
@@ -173,6 +177,31 @@ internal static class HostReader
         {
             facts.Add(new HostFact(part, value));
         }
+    }
+
+    /// <summary>What the kernel shows of the SMBIOS table; the serial numbers it keeps from a program without rights.</summary>
+    private static List<HostFact> ReadFirmware()
+    {
+        var facts = new List<HostFact>();
+        foreach (var (part, name) in new[]
+                 {
+                     (HostPart.BiosVendor, "bios_vendor"), (HostPart.BiosVersion, "bios_version"), (HostPart.BiosDate, "bios_date"), (HostPart.SystemManufacturer, "sys_vendor"), (HostPart.SystemProduct, "product_name"),
+                     (HostPart.SystemVersion, "product_version"), (HostPart.SystemSerial, "product_serial"), (HostPart.SystemUuid, "product_uuid"), (HostPart.BoardManufacturer, "board_vendor"), (HostPart.BoardProduct, "board_name"),
+                     (HostPart.BoardVersion, "board_version"), (HostPart.BoardSerial, "board_serial"), (HostPart.ChassisManufacturer, "chassis_vendor"), (HostPart.ChassisType, "chassis_type"),
+                 })
+        {
+            try
+            {
+                Add(facts, part, File.ReadAllText("/sys/class/dmi/id/" + name));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // not on this computer, or not for everybody
+            }
+        }
+
+        Add(facts, HostPart.ProcessorName, File.ReadLines("/proc/cpuinfo").FirstOrDefault(line => line.StartsWith("model name", StringComparison.Ordinal))?.Split(':', 2)[^1]);
+        return facts;
     }
 
     [SupportedOSPlatform("windows")]

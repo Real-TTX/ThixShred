@@ -14,13 +14,13 @@ internal static partial class SystemDisks
             return WindowsDisks.List();
         }
 
-        return OperatingSystem.IsMacOS() ? MacDisks.List() : [];
+        return OperatingSystem.IsMacOS() ? MacDisks.List() : OperatingSystem.IsLinux() ? LinuxWiping.List() : [];
     }
 
     /// <summary>Opens a disk to erase it: from here on its contents are gone. Only <see cref="WiperHost"/> calls it, after its own checks.</summary>
     public static IWipeDisk OpenForWiping(DiskDevice device)
     {
-        if (device.IsSystem || !(OperatingSystem.IsWindows() ? WindowsDevice() : MacDevice()).IsMatch(device.Id))
+        if (device.IsSystem || !(OperatingSystem.IsLinux() ? LinuxDisks.IsDevice(device.Id) : (OperatingSystem.IsWindows() ? WindowsDevice() : MacDevice()).IsMatch(device.Id)))
         {
             throw new WipeRefusedException(WipeProblem.Refused, $"{device.Id} is never erased.");
         }
@@ -30,7 +30,7 @@ internal static partial class SystemDisks
             return WindowsDisks.OpenForWiping(device);
         }
 
-        return OperatingSystem.IsMacOS() ? MacDisks.OpenForWiping(device) : throw new PlatformNotSupportedException();
+        return OperatingSystem.IsMacOS() ? MacDisks.OpenForWiping(device) : OperatingSystem.IsLinux() ? LinuxWiping.OpenForWiping(device) : throw new PlatformNotSupportedException();
     }
 
     /// <summary>Takes the write protection of Windows away from a disk. Only <see cref="WiperHost"/> calls it, after its own checks.</summary>
@@ -52,11 +52,11 @@ internal static partial class SystemDisks
             return WindowsHealth.Read(id, mayAskDirectly);
         }
 
-        return OperatingSystem.IsMacOS() ? MacDisks.ReadHealth(id) : new HealthReport();
+        return OperatingSystem.IsMacOS() ? MacDisks.ReadHealth(id) : OperatingSystem.IsLinux() ? LinuxWiping.ReadHealth(id, mayAskDirectly) : new HealthReport();
     }
 
     /// <summary>The areas the disk hides from the system. macOS passes such questions on to no disk.</summary>
-    public static HiddenArea ReadHidden(string id) => OperatingSystem.IsWindows() ? WindowsHealth.ReadHidden(id) : new HiddenArea(HiddenState.Unknown);
+    public static HiddenArea ReadHidden(string id) => OperatingSystem.IsWindows() ? WindowsHealth.ReadHidden(id) : OperatingSystem.IsLinux() ? LinuxWiping.ReadHidden(id) : new HiddenArea(HiddenState.Unknown);
 
     [GeneratedRegex(@"^\\\\\.\\PhysicalDrive\d{1,3}$", RegexOptions.IgnoreCase)]
     private static partial Regex WindowsDevice();
