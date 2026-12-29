@@ -234,7 +234,7 @@ internal static class SampleData
 
         void Add(string model, string serial, long size, DiskBus bus, bool isSolidState, bool isSystem = false, params DiskVolume[] volumes) => disks.Add(new DiskDevice
         {
-            Id = OperatingSystem.IsMacOS() ? $"/dev/disk{disks.Count}" : $@"\\.\PhysicalDrive{disks.Count}", Number = disks.Count, Model = model, Serial = serial, Size = size, SectorSize = 512, Bus = bus,
+            Id = OperatingSystem.IsMacOS() ? $"/dev/disk{disks.Count}" : OperatingSystem.IsLinux() ? $"/dev/sd{(char)('a' + disks.Count)}" : $@"\\.\PhysicalDrive{disks.Count}", Number = disks.Count, Model = model, Serial = serial, Size = size, SectorSize = 512, Bus = bus,
             IsRemovable = bus == DiskBus.Usb, IsSolidState = isSolidState, IsSystem = isSystem, Volumes = volumes,
             Port = bus is DiskBus.Nvme or DiskBus.Usb ? new DiskPort(10 + disks.Count, 0, 0, 0) : model.StartsWith("ST4000", StringComparison.Ordinal) || model.StartsWith("WDC WD40", StringComparison.Ordinal) ? Next(2, false)
                 : model.StartsWith("HGST", StringComparison.Ordinal) || model.StartsWith("TOSHIBA", StringComparison.Ordinal) ? Next(3, false) : Next(1, true),

@@ -252,7 +252,7 @@ internal static class Snapshot
                          var page = window.SettingsPage;
                          var us = SampleData.Performer;
                          (page.OrganizationBox.Text, page.AddressBox.Text, page.ContactBox.Text, page.PhoneBox.Text, page.OperatorBox.Text) = (us.Name, us.Address, us.Contact, us.Phone, "Anna Berger");
-                         page.FolderRow.Description = (OperatingSystem.IsMacOS() ? "/Users/anna/Documents/" : @"C:\Users\Anna\Documents\") + AppInfo.ProductName;
+                         page.FolderRow.Description = (OperatingSystem.IsMacOS() ? "/Users/anna/Documents/" : OperatingSystem.IsLinux() ? "/home/anna/Documents/" : @"C:\Users\Anna\Documents\") + AppInfo.ProductName;
                      }),
                      ("connections", () => window.ShowSettings(Pages.SettingsPage.ConnectionsTab)),
                  })
