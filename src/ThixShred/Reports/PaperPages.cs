@@ -54,11 +54,22 @@ public sealed class PaperPages : IDisposable
     /// <summary>The ground of tiles and the heads of tables.</summary>
     private static readonly SKColor Tint = new(250, 245, 242);
 
+    /// <summary>What the widths of two fonts are compared with: words, capitals and digits as they stand on these pages.</summary>
+    private const string Sample = "Festplatte ST4000NM0035, Seriennummer ZC1B4547, 30.11.2026, 14:08";
+
+    /// <summary>The sizes in which the pages were measured; what is drawn is <see cref="ScaleOf"/> of them.</summary>
+    private static readonly Dictionary<PaperStyle, float> Sizes = new()
+    {
+        [PaperStyle.Title] = 21, [PaperStyle.Heading] = 12, [PaperStyle.Strong] = 9.5f, [PaperStyle.Body] = 9.5f, [PaperStyle.Small] = 8.5f, [PaperStyle.Mono] = 8.8f,
+    };
+
     private readonly List<List<Action<SKCanvas>>> _pages = [[]];
     private readonly Dictionary<PaperStyle, SKPaint> _paints;
     private readonly Dictionary<int, SKTypeface?> _others = [];
     private readonly List<SKPaint> _more = [];
     private readonly List<IDisposable> _kept = [];
+    private readonly float _scale;
+    private readonly float _strongScale;
     private readonly SKPaint _line = new() { Color = Hairline, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
     private string _head = "";
     private float _top = Top;
@@ -67,17 +78,31 @@ public sealed class PaperPages : IDisposable
     public PaperPages()
     {
         var (sans, mono) = OperatingSystem.IsMacOS() ? ("Helvetica Neue", "Menlo") : OperatingSystem.IsLinux() ? (MatDesktop.MatFonts.Sans, MatDesktop.MatFonts.Mono) : ("Segoe UI", "Consolas");
-        using var strong = new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
-        SKPaint Paint(string family, float size, SKColor colour, bool isBold = false) => Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = SKTypeface.FromFamilyName(family, isBold ? strong : SKFontStyle.Normal) });
+        using var semiBold = new SKFontStyle(SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+        var (text, strong, code) = (SKTypeface.FromFamilyName(sans, SKFontStyle.Normal), SKTypeface.FromFamilyName(sans, semiBold), SKTypeface.FromFamilyName(mono, SKFontStyle.Normal));
+        (_scale, _strongScale) = (ScaleOf(text, 31.4f), ScaleOf(strong, 31.9f));
+        var codeScale = ScaleOf(code, 35.8f);
+        SKPaint Paint(PaperStyle style, SKTypeface face, float scale, SKColor colour) => Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = Sizes[style] * scale, Typeface = face });
         _paints = new Dictionary<PaperStyle, SKPaint>
         {
-            [PaperStyle.Title] = Paint(sans, 21, Black, isBold: true),
-            [PaperStyle.Heading] = Paint(sans, 12, Accent, isBold: true),
-            [PaperStyle.Strong] = Paint(sans, 9.5f, Black, isBold: true),
-            [PaperStyle.Body] = Paint(sans, 9.5f, Black),
-            [PaperStyle.Small] = Paint(sans, 8.5f, Muted),
-            [PaperStyle.Mono] = Paint(mono, 8.8f, Black),
+            [PaperStyle.Title] = Paint(PaperStyle.Title, strong, _strongScale, Black),
+            [PaperStyle.Heading] = Paint(PaperStyle.Heading, strong, _strongScale, Accent),
+            [PaperStyle.Strong] = Paint(PaperStyle.Strong, strong, _strongScale, Black),
+            [PaperStyle.Body] = Paint(PaperStyle.Body, text, _scale, Black),
+            [PaperStyle.Small] = Paint(PaperStyle.Small, text, _scale, Muted),
+            [PaperStyle.Mono] = Paint(PaperStyle.Mono, code, codeScale, Black),
         };
+    }
+
+    /// <summary>
+    /// How much smaller a font is set, so that a line holds what it holds on Windows, where the pages were measured: DejaVu Sans, the usual one of Ubuntu, is a sixth wider than Segoe UI, its bold face a
+    /// quarter, the fonts of a fixed width of macOS and Linux a tenth. Numbers and dates were torn apart at the end of a column. Never larger.
+    /// </summary>
+    /// <param name="usual">The width of <see cref="Sample"/> in the font of Windows at a size of one.</param>
+    private static float ScaleOf(SKTypeface face, float usual)
+    {
+        using var paint = Even(new SKPaint { Typeface = face, TextSize = 100 });
+        return Math.Min(1, usual * 100 / paint.MeasureText(Sample));
     }
 
     /// <summary>Letters stand where the font wants them, not at whole pixels of a screen: else the gaps between them jump, on paper, too.</summary>
@@ -91,6 +116,9 @@ public sealed class PaperPages : IDisposable
 
     /// <summary>Every text that was set, in its order (tests).</summary>
     public List<string> Texts { get; } = [];
+
+    /// <summary>The cells of the tables, line by line as they stand on the page (tests).</summary>
+    public List<string> CellLines { get; } = [];
 
     public void Dispose()
     {
@@ -163,9 +191,10 @@ public sealed class PaperPages : IDisposable
 
         Texts.Add(text);
         var paint = Ink(size, isBold, colour);
-        while (paint.TextSize > 5 && Parts(text, paint).Sum(part => part.Paint.MeasureText(part.Text)) > width)
+        while (size > 5 && Measure(text, paint) > width)
         {
-            paint = Ink(paint.TextSize - 0.5f, isBold, colour);
+            size -= 0.5f;
+            paint = Ink(size, isBold, colour);
         }
 
         Put(text, x, y, paint);
@@ -280,12 +309,13 @@ public sealed class PaperPages : IDisposable
     private SKPaint Ink(float size, bool isBold, SKColor colour)
     {
         var face = _paints[isBold ? PaperStyle.Strong : PaperStyle.Body].Typeface;
-        if (_more.Find(paint => paint.Typeface == face && Math.Abs(paint.TextSize - size) < 0.01f && paint.Color == colour) is { } known)
+        var drawn = size * (isBold ? _strongScale : _scale);
+        if (_more.Find(paint => paint.Typeface == face && Math.Abs(paint.TextSize - drawn) < 0.01f && paint.Color == colour) is { } known)
         {
             return known;
         }
 
-        var made = Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = size, Typeface = face });
+        var made = Even(new SKPaint { Color = colour, IsAntialias = true, TextSize = drawn, Typeface = face });
         _more.Add(made);
         return made;
     }
@@ -507,6 +537,7 @@ public sealed class PaperPages : IDisposable
         {
             Texts.AddRange(row);
             var cells = row.Select((cell, index) => Wrap(cell, columns[index].Style, widths[index]).ToList()).ToList();
+            cells.ForEach(CellLines.AddRange);
             var height = cells.Select((lines, index) => lines.Count * LineOf(columns[index].Style)).DefaultIfEmpty().Max() + 7;
             if (_y + height > Height - Bottom && _y > _top)
             {
@@ -590,14 +621,14 @@ public sealed class PaperPages : IDisposable
 
     private void Draw(string line, float x, float y, PaperStyle style, SKColor? colour = null)
     {
-        var paint = colour is { } other ? Ink(_paints[style].TextSize, style is PaperStyle.Strong, other) : _paints[style];
+        var paint = colour is { } other ? Ink(Sizes[style], style is PaperStyle.Strong, other) : _paints[style];
         var parts = Parts(line, paint).ToList();
         _pages[^1].Add(canvas =>
         {
             var at = x;
             foreach (var (text, ink) in parts)
             {
-                canvas.DrawText(text, at, y + paint.TextSize * 1.05f, ink);
+                canvas.DrawText(text, at, y + Sizes[style] * 1.05f, ink);
                 at += ink.MeasureText(text);
             }
         });
@@ -605,7 +636,7 @@ public sealed class PaperPages : IDisposable
 
     // ---- Measuring ----------------------------------------------------------------------------------------------------------------------
 
-    private float LineOf(PaperStyle style) => _paints[style].TextSize * 1.4f;
+    private static float LineOf(PaperStyle style) => Sizes[style] * 1.4f;
 
     /// <summary>The text in lines that fit; a word that is too long (a path) is cut where the line ends.</summary>
     private IEnumerable<string> Wrap(string text, PaperStyle style, float width) => Wrap(text, _paints[style], width);

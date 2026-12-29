@@ -62,6 +62,22 @@ public sealed class CertificateTests : IDisposable
         await TestData.Until(() => Files.Contains($"{day} ST4000NM0035 SN-1 gelöscht (2).pdf"), "a second PDF of the disk");
     }
 
+    /// <summary>The fonts of Linux are wider than those of Windows: numbers and dates broke in the middle.</summary>
+    [Fact]
+    public async Task No_number_and_no_date_of_the_list_is_torn_apart()
+    {
+        SettingsService.Update(settings => settings with { SavesCertificates = false }); // no file is written behind this test
+        await WipeService.AddAsync([_data.Connect("ZC1B4547"), _data.Connect("ZC1B4548")], Zeros);
+        await TestData.Until(() => WipeService.History.Count == 2, "two disks");
+        using var pages = CertificateSheet.Create(WipeService.History);
+        Assert.All(WipeService.History, job =>
+        {
+            Assert.Equal(20, job.CertificateNumber.Length);
+            Assert.Contains(job.CertificateNumber, pages.CellLines);
+        });
+        Assert.Equal(2, pages.CellLines.Count(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d\d\.\d\d\.\d{4},$")));
+    }
+
     [Fact]
     public async Task Turned_off_or_canceled_nothing_is_written_and_a_missing_drive_is_told()
     {
