@@ -137,7 +137,7 @@ public static class CloudService
     {
         var cloud = SettingsService.Get().Cloud;
         await StopAsync();
-        if (Token(cloud) is { } token)
+        if (await Task.Run(() => Token(cloud)) is { } token) // on Linux the desktop may ask for the password of its keyring
         {
             try
             {
@@ -231,6 +231,12 @@ public static class CloudService
             var wait = IdleWait;
             try
             {
+                if (OperatingSystem.IsLinux() && Waiting.Count > 0 && Token(SettingsService.Get().Cloud) is null && await LinuxApp.WaitForKeyringAsync(stopToken,
+                        () => SetStatus(CloudState.Offline, T("Schlüsselbund gesperrt – zum Entsperren die App neu starten", "Keyring locked – restart the app to unlock it"))))
+                {
+                    continue; // still signed in: a computer that signs in without a password has a closed keyring
+                }
+
                 await UploadAllAsync(stopToken);
                 retry = FirstRetry;
             }
