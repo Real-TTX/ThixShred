@@ -116,7 +116,8 @@ jobs:
 
       # The engine, the queue with the helper behind its pipe and the UI (headless), on disks in memory; no test ever opens a real disk.
       - name: Test
-        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXSHRED_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -177,7 +178,8 @@ jobs:
 
       # The same tests as on Windows, here with the macOS defaults (LaunchAgent, diskutil answers of the tests).
       - name: Test
-        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXSHRED_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -224,7 +226,8 @@ jobs:
 
       # The same tests as on Windows, here on Linux.
       - name: Test
-        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixShred.Tests/ThixShred.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXSHRED_SCREENSHOTS: ${{ github.workspace }}/screenshots
 

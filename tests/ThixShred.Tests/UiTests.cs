@@ -5,7 +5,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MatDesktop;
 using ThixShred.Controls;
@@ -14,19 +13,9 @@ using ThixShred.Core.Infrastructure;
 using ThixShred.Core.Models;
 using ThixShred.Dialogs;
 using ThixShred.Pages;
-
-[assembly: AvaloniaTestApplication(typeof(ThixShred.Tests.UiTestApp))]
+using static ThixShred.Tests.UiLoop;
 
 namespace ThixShred.Tests;
-
-/// <summary>The real app (App.axaml, themes, pages) rendered headless with Skia: real pixels, no screen needed.</summary>
-public static class UiTestApp
-{
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
 
 /// <summary>
 /// The main window driven like a person would (choosing disks, the plan with its question, the queue with pausing and the limit, the certificates, protecting a disk, the sections and their keys) and
@@ -831,19 +820,6 @@ public sealed class UiTests
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(45), "Not so after 45 s: " + what);
             Settle(window);
         }
-    }
-
-    private static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     /// <summary>The control and every logical parent are visible (IsEffectivelyVisible lags behind for a control that was never laid out).</summary>

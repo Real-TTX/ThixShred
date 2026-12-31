@@ -23,6 +23,7 @@ jobs:
       - run: dotnet build tests/ThixShred.Tests -v q
       - name: Two mounted volumes, one of them in use
         shell: pwsh
+        timeout-minutes: 15
         run: |
           $ErrorActionPreference = 'Stop'
           function Invoke-Diskpart([string[]]$Lines) {
@@ -52,7 +53,7 @@ jobs:
           # offline and read-only, as "Sicher anschließen" of ThixRescue leaves a disk: the helper takes it away, and Windows mounts the volumes again
           Set-Disk -Number $number -IsReadOnly $true; Set-Disk -Number $number -IsOffline $true
           $env:THIXSHRED_VIRTUAL_DISK = "\\.\PhysicalDrive$number"; $env:THIXSHRED_HELD_BACK = '1'
-          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests.The_real_helper_takes" --logger "console;verbosity=detailed" | Where-Object { $_ -match 'held:|released:|Passed|Failed|Error|Expected|Actual|\.cs:' } | Write-Host
+          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests.The_real_helper_takes" --logger "console;verbosity=detailed" --blame-hang-timeout 8m | Where-Object { $_ -match 'held:|released:|Passed|Failed|Error|Expected|Actual|\.cs:' } | Write-Host
           if ($LASTEXITCODE -ne 0) { throw 'The protection of Windows was not taken away.' }
           $env:THIXSHRED_HELD_BACK = ''
           $state = Get-Disk -Number $number
@@ -64,7 +65,7 @@ jobs:
           $holder = Start-Process pwsh -PassThru -ArgumentList '-NoProfile', '-Command', '$f = [IO.File]::Open("R:\offen.txt", "Create", "Write", "None"); while ($true) { try { $f.WriteByte(65); $f.Flush($true) } catch { }; Start-Sleep -Milliseconds 50 }'
           Start-Sleep 3
           $env:THIXSHRED_VIRTUAL_DISK = "\\.\PhysicalDrive$number"
-          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests" --logger "console;verbosity=detailed" | Where-Object { $_ -match 'disk:|result:|Passed|Failed|Error|Expected|Actual|Not so|\.cs:' } | Write-Host
+          dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests" --logger "console;verbosity=detailed" --blame-hang-timeout 8m | Where-Object { $_ -match 'disk:|result:|Passed|Failed|Error|Expected|Actual|Not so|\.cs:' } | Write-Host
           $code = $LASTEXITCODE
           Stop-Process $holder
           if ($code -ne 0) { throw 'The disk was not erased.' }
@@ -86,6 +87,7 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build tests/ThixShred.Tests -v q
       - name: A mounted volume
+        timeout-minutes: 15
         run: |
           chmod +x scripts/wipe-check-macos.sh
           scripts/wipe-check-macos.sh "$RUNNER_TEMP"

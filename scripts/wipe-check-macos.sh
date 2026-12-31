@@ -25,7 +25,7 @@ before=$(LC_ALL=C grep -a -o "$marker" "$image" | wc -l | tr -d ' ')
 echo "marker before: $before times"
 [[ "$before" -ge 50000 ]]
 
-THIXSHRED_VIRTUAL_DISK="$disk" dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests" --logger "console;verbosity=detailed"
+THIXSHRED_VIRTUAL_DISK="$disk" dotnet test tests/ThixShred.Tests --no-build --nologo --filter "FullyQualifiedName~VirtualDiskTests" --logger "console;verbosity=detailed" --blame-hang-timeout 8m
 
 hdiutil detach "$disk" -force
 after=$(LC_ALL=C grep -a -c "$marker" "$image" || true)

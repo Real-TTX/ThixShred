@@ -45,6 +45,11 @@ test, snapshots, CI) comes from ThixRescue. UI in **German and English**, code a
   that erases itself), `QueueTests` (the real helper behind the real pipe: forty at once, the limit, refusals, unplugging, restarts), `SystemDiskTests` (which disk the system needs), `SmartTests` (SATA, docks, SAS, NVMe, nonsense; limits, docks that
   hang; asking with rights by itself once the window is there, and not again after a no), `CertificateTests` (PDFs that make themselves, the logo, MatCloud in memory, the copy of the contract), `UiTests` (with the demo: forty
   simulated disks at real speeds), `LanguageTests` (English without a German word), `PlatformTests`, `UpdateChannelTests`. `THIXSHRED_SCREENSHOTS=<folder>` keeps the screenshots.
+- **UI tests** (`[AvaloniaFact]`) run on the UI thread, so the app goes on only when the test lets it: through `Settle`, `WaitUntil` and `RunFor` of `UiLoop`
+  (`using static ThixShred.Tests.UiLoop;`), never through a pump of their own. `Dispatcher.RunJobs` looks at the timers only after a job it ran: in a window
+  at rest no `DispatcherTimer` fired. `TestData` begins and ends every test: it waits until the app of the UI test before is gone, and closes the windows a
+  test left (`UiTestApp`; `UiTestAppTests` holds both). Every step that runs tests has `timeout-minutes` and `--blame-hang-timeout` (`WorkflowTests`): a test
+  that hangs is named and ends the job.
 - **After a change in `Wiping/` or `Infrastructure/Disks`: run `.github/workflows/wipe-check.yml`** (by hand, or push to the branch `wipe-check`): virtual disks with mounted volumes and an open file; afterwards the raw file
   is searched without ThixShred.
 - `ThixShred.exe --demo`: forty simulated disks, a queue and log of its own (temp folder). Real disks are not even listed.
